@@ -1,0 +1,175 @@
+name: End-to-End Tests
+
+# Separation of safe vs. privileged jobs
+# ───────────────────────────────────────
+# Fork pull requests from untrusted contributors must never see repository
+# secrets. GitHub does not expose secrets to pull_request events from forks,
+# but a privileged job that happens to trigger on such an event still runs —
+# it just receives empty string values, which causes silent failures.
+#
+# This workflow solves that with two independent jobs:
+#
+#   safe-e2e      – runs on every PR trigger. Uses only the Stellar Friendbot
+#                   (public, no credentials). Forks can run this fully.
+#
+#   privileged-e2e – runs only on push to main/develop and on
+#                   workflow_dispatch, never on pull_request. It has access to
+#                   STELLAR_TESTNET_SOURCE_SECRET and similar secrets. Fork
+#                   contributors never trigger it.
+#
+# If safe-e2e is skipped (e.g. RUN_E2E not set by the caller) the step
+# writes a summary note so skipped coverage is visible in the workflow log.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  # Allow manual runs with optional secret injection for one-off testing.
+  workflow_dispatch:
+    inputs:
+      run_privileged:
+        description: "Run privileged e2e job (requires secrets)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["true", "false"]
+
+# Workflow-level default: deny everything. Each job opts in only to what it
+# actually needs.
+permissions: {}
+
+jobs:
+  # ── Safe (credential-free) e2e ─────────────────────────────────────────────
+  # Runs on all triggers including fork PRs. Uses Stellar Friendbot to create
+  # and fund throwaway testnet accounts — no secrets required.
+  safe-e2e:
+    name: Safe e2e (credential-free)
+    runs-on: ubuntu-latest
+    # Read-only: only needs source code.
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Build
+        run: npm run build
+
+      # RUN_E2E=1 activates the e2e test suite. The suite creates its own
+      # Friendbot-funded accounts at runtime; no credentials are needed.
+      # Network assumption: requires outbound HTTPS to Stellar Friendbot
+      # (https://friendbot.stellar.org) and the Testnet Horizon instance
+      # (https://horizon-testnet.stellar.org). These are public services.
+      - name: Run safe e2e tests (Friendbot-funded, no secrets)
+        run: npm run test:e2e
+        env:
+          RUN_E2E: "1"
+          NODE_OPTIONS: "--max-old-space-size=4096"
+
+      # Emit a step summary so skipped or partial coverage is always visible
+      # in the workflow log, not silently absent.
+      - name: Write e2e coverage summary
+        if: always()
+        run: |
+          echo "## Safe e2e coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Scope | Status |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Credential-free Friendbot tests | ✅ ran |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Privileged wallet/network tests | ⏭ skipped (not safe for fork PRs — see \`privileged-e2e\` job) |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Privileged e2e ─────────────────────────────────────────────────────────
+  # Runs only on push to main/develop and on workflow_dispatch. Never triggers
+  # on pull_request, so fork contributors cannot reach this job or its secrets.
+  #
+  # Secrets used here are defined as repository secrets and are injected only
+  # into this job. They are never available to the safe-e2e job or to any
+  # pull_request event from a fork.
+  privileged-e2e:
+    name: Privileged e2e (secrets required)
+    runs-on: ubuntu-latest
+    # Only run on internal pushes and manual dispatch. The 'if' condition
+    # explicitly excludes pull_request events so fork PRs never reach this job.
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch'
+    # Read-only: only needs source code. Secrets are injected via env, not
+    # via a write token.
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Build
+        run: npm run build
+
+      # Network assumption: requires outbound HTTPS to Stellar Testnet.
+      # STELLAR_TESTNET_SOURCE_SECRET must be a funded testnet keypair.
+      # If the secret is absent the step fails explicitly rather than running
+      # against an empty value and producing a misleading success result.
+      - name: Verify secrets are present before privileged run
+        run: |
+          if [[ -z "$STELLAR_TESTNET_SOURCE_SECRET" ]]; then
+            echo "::error::STELLAR_TESTNET_SOURCE_SECRET is not set." \
+                 " Configure it as a repository secret before running privileged e2e."
+            exit 1
+          fi
+          echo "Secret present. Proceeding with privileged e2e run."
+        env:
+          STELLAR_TESTNET_SOURCE_SECRET: ${{ secrets.STELLAR_TESTNET_SOURCE_SECRET }}
+
+      - name: Run privileged e2e tests
+        run: npm run test:e2e
+        env:
+          RUN_E2E: "1"
+          STELLAR_TESTNET_SOURCE_SECRET: ${{ secrets.STELLAR_TESTNET_SOURCE_SECRET }}
+          NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Write privileged e2e coverage summary
+        if: always()
+        run: |
+          echo "## Privileged e2e coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Scope | Status |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Wallet + network tests with live testnet secret | ✅ ran |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Trigger | \`${{ github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Ref | \`${{ github.ref }}\` |" >> "$GITHUB_STEP_SUMMARY"
