@@ -98,6 +98,18 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
 
    Then open a PR on GitHub with a clear title and description.
 
+## Lockfile Consistency
+
+Every pull request that touches `package.json` or a lockfile is validated by the `lockfile-check.yml` workflow. The job runs `yarn install --immutable`, which exits non-zero if the lockfile would need to be updated. It prints the affected manifest path to the log and fails the check without writing any files.
+
+**What this means for contributors:**
+
+- Always commit `yarn.lock` (or `package-lock.json`) alongside any `package.json` change.
+- Run `yarn install` locally after editing `package.json` and include the updated lockfile in the same commit.
+- If the lockfile check fails in CI, the error message names the manifest that caused the drift. Update the lockfile locally and push again.
+
+The job never modifies files in the workspace — it only reads them. A cache miss is not an error; the install step always runs and re-populates the cache from the registry on a miss.
+
 ## CI Workflow Security
 
 ### Token Permissions
