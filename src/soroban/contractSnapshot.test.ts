@@ -147,3 +147,43 @@ describe("MAX_SNAPSHOT_STATE_BYTES", () => {
     expect(MAX_SNAPSHOT_STATE_BYTES).toBeGreaterThan(0);
   });
 });
+
+describe("fixture workflow and stable comparisons", () => {
+  it("clearSnapshots resets the count to 0", async () => {
+    mockGetLedgerEntries.mockResolvedValue(makeLedgerEntry("deadbeef"));
+    await snapshotContractState(RPC_URL, CONTRACT_ID, "cleanup-snap");
+    expect(getContractSnapshotCount()).toBeGreaterThan(0);
+    clearSnapshots();
+    expect(getContractSnapshotCount()).toBe(0);
+  });
+
+  it("compareSnapshots returns ok with empty diff when states are identical", async () => {
+    mockGetLedgerEntries.mockResolvedValue(makeLedgerEntry("deadbeef"));
+    await snapshotContractState(RPC_URL, CONTRACT_ID, "identical-a");
+    await snapshotContractState(RPC_URL, CONTRACT_ID, "identical-b");
+
+    const diff = compareSnapshots("identical-a", "identical-b");
+    expect(diff.status).toBe("ok");
+    if (diff.status === "ok") {
+      expect(Object.keys(diff.data.added)).toHaveLength(0);
+      expect(Object.keys(diff.data.removed)).toHaveLength(0);
+      expect(Object.keys(diff.data.changed)).toHaveLength(0);
+    }
+  });
+
+  it("compareSnapshots reports changed keys when states differ", async () => {
+    mockGetLedgerEntries.mockResolvedValue(makeLedgerEntry("deadbeef"));
+    await snapshotContractState(RPC_URL, CONTRACT_ID, "diff-pre");
+
+    mockGetLedgerEntries.mockResolvedValue(makeLedgerEntry("cafebabe"));
+    await snapshotContractState(RPC_URL, CONTRACT_ID, "diff-post");
+
+    const diff = compareSnapshots("diff-pre", "diff-post");
+    expect(diff.status).toBe("ok");
+    if (diff.status === "ok") {
+      expect(diff.data.changed).toHaveProperty("wasmHash");
+      expect(diff.data.changed["wasmHash"]).toHaveProperty("from");
+      expect(diff.data.changed["wasmHash"]).toHaveProperty("to");
+    }
+  });
+});
