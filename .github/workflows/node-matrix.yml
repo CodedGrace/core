@@ -6,10 +6,17 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Workflow-level default: deny everything. Matrix jobs only need to read
+# the repository source.
+permissions: {}
+
 jobs:
   node-matrix:
     name: Node.js ${{ matrix.node-version }}
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
+    permissions:
+      contents: read
     strategy:
       matrix:
         node-version: ['18', '20', '22']

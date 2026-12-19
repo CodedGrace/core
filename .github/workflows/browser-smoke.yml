@@ -6,10 +6,17 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Workflow-level default: deny everything. The single job in this workflow
+# only needs to read the repository source.
+permissions: {}
+
 jobs:
   browser-smoke:
     name: Browser Bundle Smoke
     runs-on: ubuntu-latest
+    # Read-only: needs source code to build and run the smoke check.
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v4

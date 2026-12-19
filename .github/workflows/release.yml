@@ -8,15 +8,20 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
-permissions:
-  contents: write   # create GitHub release
-  id-token: write   # OIDC token for provenance attestation
+# Workflow-level default: deny everything. Each job opts in only to what it
+# needs. The write permissions required to create a GitHub release and to
+# request an OIDC token are scoped exclusively to the jobs that use them.
+# Validation, build, and test jobs run with read-only access.
+permissions: {}
 
 jobs:
   # ── 1. Validate tag ────────────────────────────────────────────────────────
   validate-tag:
     name: Validate tag
     runs-on: ubuntu-latest
+    # Read-only: only reads package.json to compare versions.
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.parse.outputs.version }}
     steps:
@@ -51,6 +56,10 @@ jobs:
     name: Build and test
     needs: validate-tag
     runs-on: ubuntu-latest
+    # Read-only: build artefacts are uploaded via actions/upload-artifact,
+    # which does not require contents: write.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +103,10 @@ jobs:
     name: Attest build provenance
     needs: [validate-tag, build-and-test]
     runs-on: ubuntu-latest
+    # id-token: write is required to request the OIDC token used for SLSA
+    # provenance attestation. attestations: write is required to publish the
+    # attestation. contents: read is needed to download the dist artifact.
+    # These elevated permissions are scoped to this job only.
     permissions:
       id-token: write
       attestations: write
@@ -115,6 +128,11 @@ jobs:
     name: Create GitHub release
     needs: [validate-tag, build-and-test, provenance]
     runs-on: ubuntu-latest
+    # contents: write is required to create the GitHub release. This
+    # permission is intentionally scoped to this job only — no other job in
+    # this workflow can write to the repository.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:

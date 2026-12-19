@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Workflow-level default: deny everything. Each job opts in only to what it
+# actually needs. This limits the blast radius if a third-party action in any
+# job is compromised — it cannot read repository contents or request tokens
+# unless the job explicitly grants that permission.
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -14,6 +20,7 @@ jobs:
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -44,6 +51,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -74,6 +82,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -106,6 +115,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -140,6 +150,9 @@ jobs:
     name: Vite Example Build
     runs-on: ubuntu-latest
     needs: build
+    # Read-only: needs source code, nothing else.
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
@@ -167,6 +180,7 @@ jobs:
   security:
     name: Security Audit
     runs-on: ubuntu-latest
+    # Read-only: needs source code and artifact upload, nothing else.
     permissions:
       contents: read
 

@@ -9,10 +9,17 @@ on:
       - "package.json"
       - "package-lock.json"
 
+# Workflow-level default: deny everything. The compatibility job only needs
+# to read the repository source.
+permissions: {}
+
 jobs:
   compatibility:
     name: Peer-dependency compatibility
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
+    permissions:
+      contents: read
     # Only block merges when the lockfile actually changes.
     if: >-
       github.actor == 'dependabot[bot]' ||
