@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMockClient, MOCK_ACCOUNT_INFO } from "./mockClient";
+import { createMockClient, MOCK_ACCOUNT_INFO, MOCK_PUBLIC_KEY } from "./mockClient";
 import { err, ok, SorokitErrorCode } from "../shared/response";
 
 describe("createMockClient", () => {
@@ -56,5 +56,90 @@ describe("createMockClient", () => {
     const client = createMockClient({ accountInfo: customAccountInfo });
 
     await expect(client.account.get()).resolves.toEqual(ok(customAccountInfo));
+  });
+});
+
+describe("fixture stability and failure simulation", () => {
+  it("MOCK_PUBLIC_KEY is the expected Stellar G-address", () => {
+    expect(MOCK_PUBLIC_KEY).toBe("GAIH3ULLFQ4DGSECF2AR555KZ4KNDGEKN4AFI4SU2M7B43MGK3QJZNSR");
+  });
+
+  it("MOCK_ACCOUNT_INFO references MOCK_PUBLIC_KEY", () => {
+    expect(MOCK_ACCOUNT_INFO.publicKey).toBe(MOCK_PUBLIC_KEY);
+  });
+
+  it("MOCK_ACCOUNT_INFO.balances contains a native XLM balance of 100", () => {
+    const xlm = MOCK_ACCOUNT_INFO.balances.find((b) => b.assetCode === "XLM");
+    expect(xlm).toBeDefined();
+    expect(xlm!.balance).toBe("100.0000000");
+    expect(xlm!.assetType).toBe("native");
+  });
+
+  it("createMockClient() with no config resolves every namespace method without throwing", async () => {
+    const client = createMockClient();
+
+    // account
+    await expect(client.account.get()).resolves.toBeDefined();
+    await expect(client.account.getBalances()).resolves.toBeDefined();
+
+    // wallet
+    await expect(client.wallet.connect(undefined as any)).resolves.toBeDefined();
+    await expect(client.wallet.disconnect()).resolves.toBeDefined();
+    await expect(client.wallet.signTransaction(undefined as any)).resolves.toBeDefined();
+
+    // transaction
+    await expect(client.transaction.submit(undefined as any)).resolves.toBeDefined();
+
+    // soroban
+    await expect(client.soroban.simulate(undefined as any)).resolves.toBeDefined();
+
+    // network (synchronous)
+    expect(() => client.network.getId()).not.toThrow();
+    expect(() => client.network.getConfig()).not.toThrow();
+  });
+
+  it("simulating CONTRACT_SIMULATE_FAILED via mockResolvedValueOnce returns status error with the right code", async () => {
+    const client = createMockClient();
+    client.soroban.simulate.mockResolvedValueOnce(
+      err(SorokitErrorCode.CONTRACT_SIMULATE_FAILED, "Contract reverted"),
+    );
+
+    const result = await client.soroban.simulate(undefined as any);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.CONTRACT_SIMULATE_FAILED);
+      expect(result.error.message).toBe("Contract reverted");
+    }
+  });
+
+  it("simulating WALLET_SIGN_REJECTED via mockResolvedValueOnce returns status error with the right code", async () => {
+    const client = createMockClient();
+    client.wallet.signTransaction.mockResolvedValueOnce(
+      err(SorokitErrorCode.WALLET_SIGN_REJECTED, "User cancelled"),
+    );
+
+    const result = await client.wallet.signTransaction(undefined as any);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.WALLET_SIGN_REJECTED);
+    }
+  });
+
+  it("stub reverts to happy-path default after a mockResolvedValueOnce failure", async () => {
+    const client = createMockClient();
+    client.account.get.mockResolvedValueOnce(
+      err(SorokitErrorCode.ACCOUNT_NOT_FOUND, "not found"),
+    );
+
+    const first = await client.account.get();
+    const second = await client.account.get();
+
+    expect(first.status).toBe("error");
+    expect(second.status).toBe("ok");
+    if (second.status === "ok") {
+      expect(second.data).toEqual(MOCK_ACCOUNT_INFO);
+    }
   });
 });
