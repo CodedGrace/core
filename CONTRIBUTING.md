@@ -185,10 +185,15 @@ Your PR can only be merged if ALL of the following are true:
 
 1. ✅ **All CI checks pass** — type-check, lint, test, build
 
-> **CI dependency caching**: every job caches `~/.npm` keyed on
-> `hashFiles('package-lock.json')`. Changing `package-lock.json` forces a
-> full cache miss on the next run. Generated build artifacts (`dist/`) are
-> never cached as dependencies.
+> **CI dependency caching**: every job caches `~/.yarn/berry/cache` using a
+> key composed of the OS, Node version, a hash of `package.json`
+> (which carries the `packageManager` field), and a hash of the lockfile
+> (`yarn.lock` or `package-lock.json`). Any change to the declared package
+> manager version, the lockfile, or the Node version produces a new cache key
+> and forces a full re-install on the next run. On a cache miss the job
+> proceeds normally; Yarn fetches from the registry and re-populates the
+> cache. Generated build artifacts (`dist/`) are never cached as
+> dependencies.
 2. ✅ **At least 1 reviewer approval** — code review complete
 3. ✅ **No unresolved conversations** — feedback addressed
 4. ✅ **Branch is up to date with main** — enforced by GitHub, use "Update branch" button if needed
