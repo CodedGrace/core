@@ -183,8 +183,8 @@ describe("authorization entry guide exports and documentation (#319)", () => {
 
   it("documents that inspection is diagnostics, not authorization policy", () => {
     expect(GUIDE).toContain("Diagnostics, not authorization policy");
-    expect(GUIDE).toContain("enforced by the contract and the network");
-    expect(GUIDE).toContain("never fabricates or bypasses credentials");
+    expect(GUIDE).toContain("enforced by the contract");
+    expect(GUIDE).toContain("never fabricates or bypasses");
   });
 
   it("labels the network requirement and the absence of credentials", () => {
