@@ -43,3 +43,10 @@ export {
   BROWSER_ONLY_GLOBALS,
 } from "./environment";
 export type { RuntimeContext } from "./environment";
+
+export { presentError, presentResult } from "./errorPresentation";
+export type {
+  PresentedError,
+  ErrorPresentationAction,
+  ErrorPresentationSeverity,
+} from "./errorPresentation";
