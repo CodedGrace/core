@@ -207,6 +207,7 @@ export {
 export type {
   EndpointHealth,
   EndpointFailoverOptions,
+  EndpointFailoverEvent,
   EndpointHealthCheckResult,
 } from "./endpointFailover";
 
