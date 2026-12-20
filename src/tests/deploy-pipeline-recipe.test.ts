@@ -180,7 +180,7 @@ describe("deployment pipeline recipe documentation (#322)", () => {
 
   it("references only symbols exported from the public barrel", () => {
     const namespace = sorokitCore as Record<string, unknown>;
-    const importedFromPackage = /import\s*\{([\s\S]*?)\}\s*from\s*"sorokit-core"/g;
+    const importedFromPackage = /import\s*\{([^{}]*)\}\s*from\s*"sorokit-core"/g;
 
     const names = new Set<string>();
     for (const match of RECIPE.matchAll(importedFromPackage)) {
