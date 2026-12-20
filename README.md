@@ -56,6 +56,7 @@ It is deliberately stateless and framework-agnostic. It runs in Node, the browse
 - [Video Tutorials](#video-tutorials)
 - [New in This Release](#new-in-this-release)
 - [Design Principles](#design-principles)
+- [Software Bill of Materials (SBOM)](#software-bill-of-materials-sbom)
 - [License](#license)
 
 ---
@@ -695,6 +696,56 @@ if (balance.status === "ok") console.log("Balance:", balance.data.result);
 Examples are type-checked against the SDK source with `npm run typecheck:examples`.
 
 For a side-by-side comparison of `stellar-sdk` patterns vs `sorokit-core`, see [docs/migration-guide.md](docs/migration-guide.md).
+
+---
+
+## Software Bill of Materials (SBOM)
+
+Every GitHub release includes a `sbom.cdx.json` attachment in
+[CycloneDX JSON](https://cyclonedx.org/) format. It lists every direct and
+transitive component from the exact `package-lock.json` used for that release.
+
+### What it contains
+
+| Field | Value |
+|---|---|
+| Format | CycloneDX JSON |
+| Scope | All `node_modules` entries from `package-lock.json` (direct + transitive) |
+| Timestamps | Omitted (`--output-reproducible`) so reruns from the same lockfile are byte-identical |
+
+### Download
+
+Each release asset page on GitHub includes `sbom.cdx.json`. The same file is
+also retained as a workflow artifact for 90 days.
+
+### Regenerate locally
+
+```bash
+# Requires Node ≥16 and internet access on the first run (npx caches after that)
+npm run sbom
+# Output: sbom.cdx.json at the repo root
+```
+
+Or run the generator directly:
+
+```bash
+npx @cyclonedx/cyclonedx-npm@latest \
+  --output-format JSON \
+  --output-file sbom.cdx.json \
+  --output-reproducible \
+  --package-lock-only
+```
+
+### Failure behaviour
+
+The CI workflow (`sbom.yml`) fails visibly if:
+
+- The generator exits non-zero.
+- `sbom.cdx.json` is missing or empty after generation.
+- The JSON is unparseable or contains zero components.
+- The upload to the release asset page fails.
+
+There are no success-shaped fallbacks.
 
 ---
 

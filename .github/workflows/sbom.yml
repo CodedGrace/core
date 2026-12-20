@@ -1,0 +1,121 @@
+name: SBOM
+
+# Generates a CycloneDX Software Bill of Materials from the exact package
+# contents used for publication and attaches it to every GitHub release as a
+# release asset.
+#
+# Determinism
+# -----------
+# The SBOM is produced from package-lock.json, so a regeneration from the
+# same lockfile always yields the same component inventory.  Regenerate
+# manually with:
+#
+#   npx @cyclonedx/cyclonedx-npm --output-format JSON \
+#       --output-file sbom.json --package-lock-only
+#
+# Failure behaviour
+# -----------------
+# Every step exits non-zero on failure.  There are no success-shaped
+# fallbacks: if the SBOM cannot be generated or uploaded the release job
+# fails visibly.
+#
+# Permissions
+# -----------
+# The workflow uses the minimum permission set required:
+#   contents: write  — needed only to upload a release asset
+#   id-token: none   — not required; no OIDC publishing
+# The GITHUB_TOKEN is scoped to this repository and is not passed to any
+# third-party action other than the official actions/upload-artifact and
+# the GitHub CLI upload step.
+#
+# Pull-request safety
+# -------------------
+# This workflow triggers only on published releases, never on pull_request,
+# so the elevated contents:write permission is never granted to untrusted
+# fork code.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write   # upload release asset
+
+jobs:
+  sbom:
+    name: Generate and attach SBOM
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Check out the exact ref the release points to so the lockfile
+          # matches what was published.
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Pin to LTS; the SBOM tool only needs Node ≥16 and is not
+          # part of the application runtime matrix.
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        # Install the full dependency tree so the SBOM includes transitive
+        # components.  --legacy-peer-deps is required for the existing peer
+        # dependency constraints.
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Generate SBOM (CycloneDX JSON)
+        # @cyclonedx/cyclonedx-npm reads package-lock.json directly.
+        # --output-reproducible omits volatile timestamps so the file is
+        # byte-for-byte identical on reruns from the same lockfile.
+        run: >
+          npx --yes @cyclonedx/cyclonedx-npm@latest
+          --output-format JSON
+          --output-file sbom.cdx.json
+          --output-reproducible
+          --package-lock-only
+        env:
+          # Prevent npx from prompting in non-interactive environments.
+          CI: "true"
+
+      - name: Validate SBOM is non-empty
+        # A zero-byte or structurally empty file indicates a silent failure
+        # in the generator.  Fail loudly rather than attach a broken asset.
+        run: |
+          if [ ! -s sbom.cdx.json ]; then
+            echo "ERROR: sbom.cdx.json is empty — SBOM generation failed." >&2
+            exit 1
+          fi
+          # Confirm the JSON is parseable and contains a components array.
+          node -e "
+            const fs = require('fs');
+            const sbom = JSON.parse(fs.readFileSync('sbom.cdx.json', 'utf8'));
+            const count = (sbom.components || []).length;
+            if (count === 0) {
+              process.stderr.write('ERROR: SBOM contains zero components.\n');
+              process.exit(1);
+            }
+            process.stdout.write('SBOM OK — ' + count + ' components listed.\n');
+          "
+
+      - name: Upload SBOM as release asset
+        # gh release upload exits non-zero if the upload fails.
+        run: >
+          gh release upload "${{ github.event.release.tag_name }}"
+          sbom.cdx.json
+          --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload SBOM as workflow artifact
+        # Also attach to the workflow run for audit and debugging without
+        # needing release access.
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.event.release.tag_name }}
+          path: sbom.cdx.json
+          retention-days: 90
