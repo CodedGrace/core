@@ -1,0 +1,57 @@
+name: License Policy Check
+
+# Validates every dependency's SPDX license identifier against the
+# allowlist defined in license-policy.json.
+#
+# Failure behaviour
+# -----------------
+# The check script prints every violation before exiting so the full picture
+# is visible in one CI run.  There are no success-shaped fallbacks: a
+# disallowed or unknown license exits non-zero and fails the job.
+#
+# Adding an exception
+# -------------------
+# Open a PR that adds an entry to the 'exceptions' array in
+# license-policy.json with the package path (as listed in package-lock.json),
+# the SPDX license identifier, a reason, the approving maintainer's GitHub
+# username, and the approval date.
+#
+# Permissions
+# -----------
+# read-only; no secrets required; safe to run on fork pull requests.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  license-check:
+    name: License Policy Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        # Full install so package-lock.json reflects the complete dependency
+        # tree that will be shipped.
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Run license policy check
+        # Exits non-zero if any dependency has a disallowed or unknown license.
+        # Prints all violations before exiting so the full picture is visible
+        # in one run.
+        run: node scripts/check-licenses.mjs

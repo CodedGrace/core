@@ -56,6 +56,7 @@ It is deliberately stateless and framework-agnostic. It runs in Node, the browse
 - [Video Tutorials](#video-tutorials)
 - [New in This Release](#new-in-this-release)
 - [Design Principles](#design-principles)
+- [License Policy](#license-policy)
 - [License](#license)
 
 ---
@@ -695,6 +696,57 @@ if (balance.status === "ok") console.log("Balance:", balance.data.result);
 Examples are type-checked against the SDK source with `npm run typecheck:examples`.
 
 For a side-by-side comparison of `stellar-sdk` patterns vs `sorokit-core`, see [docs/migration-guide.md](docs/migration-guide.md).
+
+---
+
+## License Policy
+
+The CI `license-check` workflow (`.github/workflows/license-check.yml`) runs on every push and pull request and validates every direct and transitive dependency's SPDX license identifier against the allowlist in `license-policy.json`.
+
+### Allowed licenses
+
+The current allowlist covers the permissive licenses present in the dependency tree:
+
+```
+MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0,
+BlueOak-1.0.0, Unlicense, CC0-1.0, 0BSD, Python-2.0,
+(MIT AND BSD-3-Clause), (MIT OR CC0-1.0)
+```
+
+### Approving an exception
+
+If a dependency carries a license not on the allowlist, open a PR that adds an entry to the `exceptions` array in `license-policy.json`:
+
+```json
+{
+  "package": "node_modules/some-package",
+  "license": "LGPL-2.1-only",
+  "reason": "Required by X; legal sign-off obtained on YYYY-MM-DD.",
+  "approvedBy": "github-username",
+  "approvedDate": "YYYY-MM-DD"
+}
+```
+
+The PR description must include the dependency name, the license, and the business or legal justification.
+
+### Unknown licenses
+
+`unknownLicensePolicy` in `license-policy.json` controls behaviour when a dependency has no `license` field:
+
+| Value | Behaviour |
+|---|---|
+| `"fail"` | CI fails (default) |
+| `"warn"` | CI passes, warning printed to stdout |
+
+### Run locally
+
+```bash
+npm run licenses:check
+```
+
+### Failure behaviour
+
+The check script prints every violation before exiting — no early bail-out — so the full picture is visible in one CI run. There are no success-shaped fallbacks.
 
 ---
 
