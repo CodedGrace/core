@@ -698,6 +698,33 @@ For a side-by-side comparison of `stellar-sdk` patterns vs `sorokit-core`, see [
 
 ---
 
+## CI and Compatibility
+
+### Node.js version matrix
+
+The package declares support for Node.js **18**, **20**, and **22**. The
+`node-matrix` workflow (`.github/workflows/node-matrix.yml`) runs `typecheck`
+and `test` against each of those versions on every push and pull request
+targeting `main` or `develop`.
+
+```
+Node 18 │ typecheck ✓  test ✓
+Node 20 │ typecheck ✓  test ✓
+Node 22 │ typecheck ✓  test ✓
+```
+
+`fail-fast: false` is set so all version-job combinations are reported even
+when one fails — a regression on a single version does not hide failures on
+others.
+
+Build, lint, and security audit continue to run once (on ubuntu-latest / Node
+22) in `ci.yml` to avoid duplicating expensive work across the matrix.
+
+E2E tests require live Stellar credentials and are excluded from the matrix;
+they run separately when `RUN_E2E=1` is set via `npm run test:e2e`.
+
+---
+
 ## Design Principles
 
 **Stateless** — no internal state, no singleton, no side effects beyond network calls. Create as many clients as you need.
