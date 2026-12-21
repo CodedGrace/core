@@ -1534,6 +1534,21 @@ export type {
   FeeExplanation,
 } from "./soroban/feeExplainer";
 
+// ─── Resource Footprint Comparison (#360) ──────────────────────────────────────
+export {
+  compareResourceFootprints,
+  footprintFromSimulation,
+} from "./soroban/resourceFootprintComparison";
+export type {
+  ResourceFootprintSample,
+  ResourceFootprintSampleContext,
+  ResourceFootprintComparison,
+  ResourceFootprintMetricComparison,
+  ResourceFootprintMetricKey,
+  ResourceFootprintMetricUnit,
+  ResourceFootprintMetricStatus,
+} from "./soroban/resourceFootprintComparison";
+
 // ─── Contract Event Filter and Aggregation Engine (#583) ───────────────────────
 export {
   EventAnalytics,

@@ -662,3 +662,18 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+// ─── Resource footprint comparison (#360) ─────────────────────────────────────
+export {
+  compareResourceFootprints,
+  footprintFromSimulation,
+} from "./resourceFootprintComparison";
+export type {
+  ResourceFootprintSample,
+  ResourceFootprintSampleContext,
+  ResourceFootprintComparison,
+  ResourceFootprintMetricComparison,
+  ResourceFootprintMetricKey,
+  ResourceFootprintMetricUnit,
+  ResourceFootprintMetricStatus,
+} from "./resourceFootprintComparison";
