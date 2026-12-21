@@ -1107,7 +1107,10 @@ export {
   invalidateContractReadCache,
 } from "./soroban/contractCallIdentity";
 export type { BuildContractDeployOptions } from "./soroban/deployContract";
-export { invokeBatchContracts } from "./soroban/invokeBatchContracts";
+export {
+  invokeBatchContracts,
+  summarizeBatchContractResults,
+} from "./soroban/invokeBatchContracts";
 export {
   simulateTransaction,
   simulateTransactionBatch,
@@ -1205,6 +1208,9 @@ export type {
 export type {
   BatchContractInvocation,
   BatchContractResult,
+  BatchContractCallError,
+  BatchContractFailureStage,
+  BatchContractSummary,
   ContractAbi,
   ContractAbiField,
   ContractAbiMethod,

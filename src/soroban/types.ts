@@ -220,15 +220,83 @@ export interface BatchContractInvocation {
  */
 export const BATCH_INVOCATION_LIMIT = 20;
 
+/**
+ * Pipeline stage a single batched invocation failed in. Derived from the
+ * per-call error code so callers can distinguish, e.g., a simulation failure
+ * (retry the call alone) from a wallet signing rejection (needs user action).
+ */
+export type BatchContractFailureStage =
+  | "prepare"
+  | "simulate"
+  | "sign"
+  | "submit"
+  | "poll"
+  | "unexpected";
+
+/**
+ * Call-level error payload for one invocation within a batch (#364).
+ *
+ * Beyond `code` and `message`, it preserves the diagnostic data the invocation
+ * pipeline already attaches to errors — the failure stage, the error category,
+ * retryability, recovery action, and sanitized operation context — so a partial
+ * batch failure can be triaged per call.
+ */
+export interface BatchContractCallError {
+  code: string;
+  message: string;
+  /** Pipeline stage the failure occurred in. */
+  stage: BatchContractFailureStage;
+  /** Error category derived from the code (e.g. "wallet", "network"). */
+  category?: string;
+  /** Whether the underlying error guidance marks the call retryable. */
+  retryable?: boolean;
+  /** Recovery action suggested by the underlying error guidance. */
+  recoveryAction?: string;
+  /** Sanitized operation context from the underlying error, when present. */
+  context?: {
+    operation?: string;
+    parameters?: Record<string, unknown>;
+  };
+}
+
 /** Result for one invocation within a batch — preserves contractId and method for correlation. */
 export type BatchContractResult =
   | { status: "ok"; data: string; contractId: string; method: string }
   | {
       status: "error";
-      error: { code: string; message: string };
+      error: BatchContractCallError;
       contractId: string;
       method: string;
     };
+
+/**
+ * Batch-level roll-up of per-call outcomes (#364).
+ *
+ * A batch is never atomic: each invocation is its own transaction, so
+ * `outcome` reports how the batch as a whole behaved without implying that any
+ * subset was or can be rolled back.
+ */
+export interface BatchContractSummary {
+  /** Number of invocations in the batch. */
+  total: number;
+  /** Invocations that returned an ok result. */
+  succeeded: number;
+  /** Invocations that returned a call-level error result. */
+  failed: number;
+  /**
+   * Batch-level classification:
+   * - "empty" — no invocations were submitted;
+   * - "all-succeeded" — every invocation succeeded;
+   * - "partial-failure" — at least one succeeded and at least one failed;
+   * - "all-failed" — every invocation failed.
+   */
+  outcome: "empty" | "all-succeeded" | "partial-failure" | "all-failed";
+  /** Convenience flag: true when every per-call result is ok. */
+  fullySucceeded: boolean;
+  /** Distinct failure stages observed, sorted and deduplicated. */
+  failureStages: BatchContractFailureStage[];
+}
+
 
 export type ContractResultType =
   | "bool"
