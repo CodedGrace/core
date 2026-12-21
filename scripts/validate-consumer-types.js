@@ -10,6 +10,11 @@
  * fails to compile, proving the check catches bad import paths rather than
  * silently passing.
  *
+ * Beyond the single ESM fixture, the same exports map is compiled once per
+ * supported module format (#329): Node ESM (`module: node16`), Node CommonJS
+ * (`module: commonjs`, which selects the `require` condition), and bundler
+ * mode (`moduleResolution: bundler`).
+ *
  * Precondition: `dist/` must already be built (the `exports` `types` conditions
  * point at the declaration files under `dist/`). Callers that cannot assume
  * that should run `npm run build` first; `scripts/validate-exports.js` does
@@ -29,7 +34,14 @@ const NODE_MODULES = path.join(ROOT, "node_modules");
 const LINK = path.join(NODE_MODULES, "sorokit-core");
 const TSC = path.join(ROOT, "node_modules", "typescript", "bin", "tsc");
 const FIXTURE_DIR = path.join(ROOT, "tests", "consumer-exports");
-const POSITIVE_CONFIG = path.join(FIXTURE_DIR, "tsconfig.json");
+const POSITIVE_CONFIGS = [
+  // Node ESM consumer (module: node16 selects the `import` condition).
+  path.join(FIXTURE_DIR, "tsconfig.json"),
+  // Node CommonJS consumer (#329) — selects the `require` condition.
+  path.join(FIXTURE_DIR, "tsconfig.cjs.json"),
+  // Bundler-mode consumer (#329) — moduleResolution: bundler + import syntax.
+  path.join(FIXTURE_DIR, "tsconfig.bundler.json"),
+];
 const NEGATIVE_CONFIG = path.join(FIXTURE_DIR, "tsconfig.broken.json");
 
 let createdLink = false;
@@ -109,7 +121,17 @@ function main() {
     console.error("✖ dist/ is not built. Run `npm run build` before validating consumer types.");
     process.exit(1);
   }
-  if (!fs.existsSync(POSITIVE_CONFIG) || !fs.existsSync(NEGATIVE_CONFIG)) {
+  if (!fs.existsSync(path.join(FIXTURE_DIR, "consumer-fixture.ts"))) {
+    console.error("✖ Consumer fixture sources are missing under tests/consumer-exports/.");
+    process.exit(1);
+  }
+  for (const config of POSITIVE_CONFIGS) {
+    if (!fs.existsSync(config)) {
+      console.error(`✖ Consumer fixture config is missing: ${path.relative(ROOT, config)}`);
+      process.exit(1);
+    }
+  }
+  if (!fs.existsSync(NEGATIVE_CONFIG)) {
     console.error("✖ Consumer fixture tsconfigs are missing under tests/consumer-exports/.");
     process.exit(1);
   }
@@ -119,7 +141,13 @@ function main() {
     ensureSymlink();
 
     console.log("Compiling consumer fixture against package exports (positive)…");
-    ok = runTsc(POSITIVE_CONFIG, true) && ok;
+    ok = runTsc(POSITIVE_CONFIGS[0], true) && ok;
+
+    console.log("Compiling CommonJS consumer fixture (module: commonjs)…");
+    ok = runTsc(POSITIVE_CONFIGS[1], true) && ok;
+
+    console.log("Compiling bundler-mode consumer fixture (moduleResolution: bundler)…");
+    ok = runTsc(POSITIVE_CONFIGS[2], true) && ok;
 
     console.log("Compiling broken consumer fixture (must fail — boundary case)…");
     ok = runTsc(NEGATIVE_CONFIG, false) && ok;
@@ -128,7 +156,7 @@ function main() {
   }
 
   if (ok) {
-    console.log("✓ Consumer type fixture verified: every declared subpath is consumable and bad imports are rejected.");
+    console.log("✓ Consumer type fixture verified: every declared subpath is consumable in Node ESM, Node CommonJS, and bundler modes, and bad imports are rejected.");
     process.exit(0);
   }
   process.exit(1);
