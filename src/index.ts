@@ -1097,6 +1097,21 @@ export type {
 export {
   decodeContractEvent,
 } from "./soroban/decodeContractEvent";
+export {
+  mapContractEventTopics,
+  validateContractEventSchema,
+} from "./soroban/eventSchemaMapping";
+export type {
+  ContractEventSchema,
+  ContractEventSchemaEntry,
+  ContractEventSchemaBinding,
+  ContractEventTopicSchema,
+  ContractEventTopicType,
+  ContractEventSchemaMappingStatus,
+  MappedContractEvent,
+  MappedContractEventTopic,
+  MappedContractEventTopicStatus,
+} from "./soroban/eventSchemaMapping";
 export { getFactoryStatistics } from "./soroban/factoryStatistics";
 export type {
   FactoryStatistics,

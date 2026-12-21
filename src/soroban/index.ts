@@ -219,6 +219,21 @@ export {
   decodeContractEvent,
 } from "./decodeContractEvent";
 export {
+  mapContractEventTopics,
+  validateContractEventSchema,
+} from "./eventSchemaMapping";
+export type {
+  ContractEventSchema,
+  ContractEventSchemaEntry,
+  ContractEventSchemaBinding,
+  ContractEventTopicSchema,
+  ContractEventTopicType,
+  ContractEventSchemaMappingStatus,
+  MappedContractEvent,
+  MappedContractEventTopic,
+  MappedContractEventTopicStatus,
+} from "./eventSchemaMapping";
+export {
   snapshotContractState,
   compareSnapshots,
   listSnapshots,
