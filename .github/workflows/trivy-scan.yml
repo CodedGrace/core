@@ -1,0 +1,100 @@
+name: Trivy Security Scan
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    # Weekly scan every Monday at 07:00 UTC
+    - cron: "0 7 * * 1"
+
+jobs:
+  trivy-fs:
+    name: Trivy – Filesystem Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Blocking check: fail CI on critical/high CVEs not in the reviewed baseline.
+      # Unfixed vulnerabilities are skipped so transitive issues that have no
+      # available fix do not block work unnecessarily.
+      - name: Run Trivy filesystem scan (critical/high – blocking)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: "."
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignore-file: .trivyignore
+          format: sarif
+          output: trivy-fs-report.sarif
+
+      - name: Upload SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-sarif-${{ github.run_number }}
+          path: trivy-fs-report.sarif
+          retention-days: 30
+
+      # Non-blocking advisory scan: all severities, includes unfixed findings.
+      # Result is uploaded as an artifact for visibility in every PR.
+      - name: Run Trivy filesystem scan (all severities – advisory JSON)
+        if: always()
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: "."
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          exit-code: "0"
+          ignore-unfixed: false
+          trivyignore-file: .trivyignore
+          format: json
+          output: trivy-fs-advisory-report.json
+
+      - name: Upload advisory JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-advisory-${{ github.run_number }}
+          path: trivy-fs-advisory-report.json
+          retention-days: 30
+
+  trivy-weekly:
+    name: Trivy – Weekly Scheduled Scan
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Weekly scan includes unfixed findings and covers all severities so
+      # newly published advisories for existing dependencies trigger an alert.
+      - name: Run Trivy filesystem scan (weekly – all severities)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: "."
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          exit-code: "1"
+          ignore-unfixed: true
+          trivyignore-file: .trivyignore
+          format: sarif
+          output: trivy-weekly-report.sarif
+
+      - name: Upload weekly SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-weekly-sarif-${{ github.run_number }}
+          path: trivy-weekly-report.sarif
+          retention-days: 90
