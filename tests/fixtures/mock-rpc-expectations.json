@@ -1,0 +1,40 @@
+[
+  {
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "getTransaction" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "type": "STRING",
+        "string": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"SUCCESS\",\"latestLedger\":1000,\"latestLedgerCloseTime\":1700000000}}"
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "sendTransaction" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "type": "STRING",
+        "string": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"status\":\"PENDING\",\"hash\":\"abc123def456\"}}"
+      }
+    }
+  }
+]
