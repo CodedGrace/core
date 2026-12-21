@@ -293,8 +293,7 @@ describe("decodeContractErrorSafe", () => {
   });
 
   it("handles a circular reference without throwing", () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const o: Record<string, any> = {};
+    const o: Record<string, unknown> = {};
     o["self"] = o;
     expect(() => decodeContractErrorSafe(o)).not.toThrow();
   });

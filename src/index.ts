@@ -990,6 +990,9 @@ export type {
 // ─── Contract error decoding (#391) ───────────────────────────────────────────
 export {
   decodeContractError,
+  decodeContractErrorSafe,
+  createContractErrorMap,
+  mergeContractErrorMaps,
   DEFAULT_CONTRACT_ERROR_MAP,
   FACTORY_CONTRACT_ERRORS,
   ROUTER_CONTRACT_ERRORS,
@@ -1006,8 +1009,26 @@ export {
 export type {
   ContractErrorInfo,
   ContractErrorMap,
+  ContractErrorDecodeOptions,
   DecodedContractError,
 } from "./soroban/contractErrors";
+// ─── Normalized Soroban error identifiers (#374) ──────────────────────────────
+export {
+  SOROBAN_ERROR_IDENTIFIERS,
+  UNKNOWN_SOROBAN_ERROR_IDENTIFIER,
+  CONTRACT_ERROR_IDENTIFIER,
+  normalizeSorobanError,
+  normalizeDecodedContractError,
+  normalizeSorokitError,
+  describeSorobanErrorIdentifier,
+} from "./soroban/errorIdentifiers";
+export type {
+  SorobanErrorIdentifier,
+  SorobanErrorEvidenceKind,
+  SorobanErrorEvidence,
+  SorobanErrorProviderData,
+  NormalizedSorobanError,
+} from "./soroban/errorIdentifiers";
 export { ContractInteractionBuilder, createContractInteractionBuilder } from "./soroban";
 export type {
   ContractInteractionBuilderConfig,

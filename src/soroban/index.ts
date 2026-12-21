@@ -147,6 +147,9 @@ export type {
 } from "./contractMetadataCompatibility";
 export {
   decodeContractError,
+  decodeContractErrorSafe,
+  createContractErrorMap,
+  mergeContractErrorMaps,
   decodeNestedContractFailure,
   formatNestedContractFailure,
   DEFAULT_CONTRACT_ERROR_MAP,
@@ -170,6 +173,23 @@ export type {
   NestedContractFailureNode,
   NestedContractFailureTree,
 } from "./contractErrors";
+// ─── Normalized Soroban error identifiers (#374) ─────────────────────────────
+export {
+  SOROBAN_ERROR_IDENTIFIERS,
+  UNKNOWN_SOROBAN_ERROR_IDENTIFIER,
+  CONTRACT_ERROR_IDENTIFIER,
+  normalizeSorobanError,
+  normalizeDecodedContractError,
+  normalizeSorokitError,
+  describeSorobanErrorIdentifier,
+} from "./errorIdentifiers";
+export type {
+  SorobanErrorIdentifier,
+  SorobanErrorEvidenceKind,
+  SorobanErrorEvidence,
+  SorobanErrorProviderData,
+  NormalizedSorobanError,
+} from "./errorIdentifiers";
 export { ContractInteractionBuilder, createContractInteractionBuilder } from "./contractInteractionBuilder";
 export type {
   ContractInteractionBuilderConfig,

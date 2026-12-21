@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { describe, it, expect } from "vitest";
 
-const REPO_ROOT = join(__dirname, "../../..");
+const REPO_ROOT = join(__dirname, "../..");
 const DEPENDABOT_PATH = join(REPO_ROOT, ".github/dependabot.yml");
 const COMPAT_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/compatibility.yml");
 

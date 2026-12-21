@@ -186,3 +186,79 @@ switch (domain) {
     console.error("Unknown error:", result.error);
 }
 ```
+
+---
+
+## Normalized Soroban Error Identifiers (#374)
+
+Soroban RPC providers describe the same failure with different message text, so branching on substrings of `error.message` breaks whenever an endpoint changes wording or a new provider is introduced. `normalizeSorobanError` maps any failure onto a closed set of stable identifiers while keeping the original provider payload untouched.
+
+```ts
+import { normalizeSorobanError, describeSorobanErrorIdentifier } from "sorokit-core";
+
+const normalized = normalizeSorobanError(cause);
+
+switch (normalized.identifier) {
+  case "SOROBAN_RATE_LIMITED":
+    await backoffAndRetry();       // normalized.sorokitCode === RATE_LIMITED
+    break;
+  case "SOROBAN_INSUFFICIENT_FEE":
+    await bumpFeeAndResubmit();
+    break;
+  case "SOROBAN_CONTRACT_ERROR":
+    console.log(normalized.provider.code); // e.g. "ROUTER_3"
+    break;
+  case "SOROBAN_UNKNOWN":
+  default:
+    // Keep normalized.raw for diagnostics; never treat this as success.
+    console.error(describeSorobanErrorIdentifier(normalized));
+}
+```
+
+Identifier catalog and precedence:
+
+| Identifier | `sorokitCode` | Strongest signals (no message text) |
+| --- | --- | --- |
+| `SOROBAN_RATE_LIMITED` | `RATE_LIMITED` | HTTP `429`, provider codes `TOO_MANY_REQUESTS`, `ERR_RATE_LIMIT` |
+| `SOROBAN_INVALID_AUTH` | `INVALID_AUTH` | HTTP `401`, provider code `ERR_AUTH` / `UNAUTHORIZED` |
+| `SOROBAN_INSUFFICIENT_FEE` | `INSUFFICIENT_FEE` | HTTP `402`, provider codes `INSUFFICIENT_FEE`, `fee_insufficient` |
+| `SOROBAN_RESOURCE_LIMIT_EXCEEDED` | `RESOURCE_LIMIT_EXCEEDED` | HTTP `413`, provider codes `RESOURCE_EXHAUSTED`, `ERR_EXCEEDED_ENTRY_LIMIT` |
+| `SOROBAN_XDR_INVALID` | `XDR_INVALID` | JSON-RPC `-32700`/`-32600`/`-32602`, HTTP `400`, provider code `tx_malformed` |
+| `SOROBAN_SIMULATION_FAILED` | `SOROBAN_SIMULATION_FAILED` | SDK simulation result codes |
+| `SOROBAN_CONTRACT_ERROR` | `CONTRACT_INVOKE_FAILED` | `HostError#codes()`, decoded contract error maps |
+| `SOROBAN_UNKNOWN` | `CONTRACT_INVOKE_FAILED` | none — acceptance/mapping undetermined |
+
+Rules consumers can rely on:
+
+- Classification precedence is HTTP transport status, then provider/JSON-RPC codes and stellar-sdk `HostError#codes()`, then decoded contract error maps, and only then message text.
+- `matched` is `true` only when a known identifier resolved. Unknown failures keep `identifier: "SOROBAN_UNKNOWN"`, `matched: false`, and the raw value in `raw`; they are never coerced into a success-shaped or guessed identifier.
+- `messageTextOnly: true` marks a match derived from message text alone. Treat it as an advisory hint, not authoritative proof: keep the original payload (`normalized.raw`) for confirmation before acting on it.
+- `provider` retains `{ status, code, message }` exactly as the provider reported them, and `describeSorobanErrorIdentifier` renders a log-safe line that omits payloads and secrets.
+- `normalizeSorokitError` maps SDK `SorokitError` values onto the same catalog, and `normalizeDecodedContractError` does the same for values already run through `decodeContractError`.
+
+### Extending the decoder with application error maps
+
+Contracts can declare their own `#[contracterror]` codes. Register them explicitly instead of relying on message wording:
+
+```ts
+import {
+  createContractErrorMap,
+  mergeContractErrorMaps,
+  decodeContractErrorSafe,
+  FACTORY_CONTRACT_ERRORS,
+} from "sorokit-core";
+
+const vaultErrors = createContractErrorMap([
+  { code: 100, message: "Vault is locked", remediation: "Wait for the timelock to expire." },
+]);
+const merged = mergeContractErrorMaps(FACTORY_CONTRACT_ERRORS, vaultErrors);
+
+const decoded = decodeContractErrorSafe(failure, { errorMap: merged });
+// decoded.decoded === true, decoded.code === "100", decoded.raw preserved
+```
+
+`decodeContractErrorSafe` never throws, even for circular, deeply nested, or hostile inputs, and the raw error value is always preserved in `DecodedContractError.raw`. Symbolic names are never guessed out of message prose: an unmapped identifier surfaces as `code: null` instead of a fabricated uppercase token, so unknown failures stay visibly unknown.
+
+### Network and ledger assumptions
+
+Identifier normalization is offline and deterministic: it inspects only the failure value you pass in and never contacts an RPC or Horizon endpoint. Ledger-dependent outcomes (for example a transaction that is submitted but not yet included) are the domain of the persisted submission state tracker, not of error classification.

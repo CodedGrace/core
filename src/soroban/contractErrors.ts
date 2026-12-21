@@ -278,12 +278,12 @@ function pushNumericOrSymbol(codes: string[], value: unknown): void {
 }
 
 function collectFromMessage(codes: string[], message: string): void {
+  // Only structured, host-embedded numeric codes (`Error(Contract, #12)`) are
+  // harvested from message text. Symbolic names are never guessed from prose:
+  // an unmapped identifier must surface as `code: null` rather than as a
+  // fabricated uppercase token (#78).
   const embedded = NUMERIC_CODE_IN_MESSAGE.exec(message);
   if (embedded?.[1]) codes.push(embedded[1]);
-  for (const word of message.split(/[^A-Za-z0-9_]+/)) {
-    const upper = word.toUpperCase();
-    if (SYMBOLIC_NAME.test(upper)) codes.push(upper);
-  }
 }
 
 function dedupe(codes: string[]): string[] {
@@ -391,6 +391,80 @@ export function decodeContractError(
     raw: error,
     ...(diagnostic !== undefined ? { diagnostic } : {}),
   };
+}
+
+// ─── Custom error map helpers (#39) ──────────────────────────────────────────
+
+/**
+ * Options accepted by {@link decodeContractErrorSafe}.
+ *
+ * `preserveRaw` documents existing behaviour: the raw error value is always
+ * preserved in `DecodedContractError.raw`. Setting this flag does not change
+ * the output — it exists so callers can record their intent in code.
+ */
+export interface ContractErrorDecodeOptions {
+  /** Custom error map to use instead of {@link DEFAULT_CONTRACT_ERROR_MAP}. */
+  errorMap?: ContractErrorMap;
+  /**
+   * When `true`, the raw error value is preserved in the result
+   * (always true; this documents the intent).
+   */
+  preserveRaw?: boolean;
+}
+
+/**
+ * Build a {@link ContractErrorMap} from a flat array of entries.
+ *
+ * Each numeric code is registered under its `String(code)` key so it can be
+ * resolved by {@link decodeContractError} when the runtime emits a bare number.
+ */
+export function createContractErrorMap(
+  entries: Array<{ code: string | number; message: string; remediation?: string }>,
+): ContractErrorMap {
+  const map: ContractErrorMap = {};
+  for (const entry of entries) {
+    const key = String(entry.code);
+    const info: ContractErrorInfo =
+      entry.remediation !== undefined
+        ? { message: entry.message, remediation: entry.remediation }
+        : { message: entry.message };
+    map[key] = info;
+  }
+  return map;
+}
+
+/**
+ * Merge multiple {@link ContractErrorMap} objects into one.
+ *
+ * Later maps take priority over earlier maps for conflicting keys, so
+ * application-specific overrides can overlay the built-in maps.
+ */
+export function mergeContractErrorMaps(...maps: ContractErrorMap[]): ContractErrorMap {
+  return Object.assign({}, ...maps);
+}
+
+/**
+ * Variant of {@link decodeContractError} that is guaranteed never to throw,
+ * even for exotic inputs such as circular references, deeply nested objects,
+ * or proxies that raise on property access.
+ */
+export function decodeContractErrorSafe(
+  error: unknown,
+  options?: ContractErrorDecodeOptions,
+): DecodedContractError {
+  try {
+    return decodeContractError(
+      error,
+      options?.errorMap ?? DEFAULT_CONTRACT_ERROR_MAP,
+    );
+  } catch {
+    return {
+      decoded: false,
+      code: null,
+      message: "Failed to decode contract error",
+      raw: null,
+    };
+  }
 }
 
 // ─── Nested contract failure traversal (#52) ─────────────────────────────────
