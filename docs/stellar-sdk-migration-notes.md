@@ -77,7 +77,67 @@ Follow these verification checks when upgrading your project's dependencies:
 
 ---
 
-## 5. Related Test References
+## 5. Consumer Upgrade Checklist for the Stellar SDK Peer (#327)
+
+Work through this checklist whenever the `@stellar/stellar-sdk` peer dependency moves in a consumer application. It resolves the version, updates the lockfile deliberately, and surfaces upstream breakage as compile or test failures instead of silent runtime changes.
+
+### Step 1 — Read the compatibility signals before changing anything
+
+1. **Peer pin**: Inspect the installed package's declaration:
+   ```bash
+   node -p "require('sorokit-core/package.json').peerDependencies['@stellar/stellar-sdk']"
+   ```
+   `sorokit-core` pins an exact upstream version (currently `13.3.0`, see the table in section 1). Installing any other version is outside the tested range.
+2. **Supported-version table**: Section 1 of this guide is the authoritative compatibility matrix; treat `Unsupported` rows as compile-time red flags, not runtime advice.
+3. **Changelog and workflows**: Read the installed release notes in [`CHANGELOG.md`](../CHANGELOG.md). Upstream dependency updates are additionally exercised by the repository's compatibility and Node matrix workflows (`.github/workflows/compatibility.yml`, `.github/workflows/node-matrix.yml`) before merge, so a released `sorokit-core` has already type-checked, tested, and built against its pinned peer.
+
+### Step 2 — Install the target version and update the lockfile
+
+Pick the version matching the peer pin and record it in the lockfile in the same change:
+
+```bash
+# npm
+npm install @stellar/stellar-sdk@13.3.0
+
+# yarn
+yarn up @stellar/stellar-sdk@13.3.0
+
+# pnpm (lockfile-only update, install later in CI)
+pnpm update @stellar/stellar-sdk@13.3.0 --lockfile-only
+```
+
+Commit `package.json` together with `package-lock.json` / `yarn.lock` / `pnpm-lock.yaml` so every environment resolves the identical upstream release. Never resolve the peer by hand-editing the lockfile.
+
+### Step 3 — Type-check and run the XDR/transaction compatibility tests
+
+```bash
+npm run typecheck
+npm test src/tests/stellarSdkMigration.test.ts
+```
+
+- `typecheck` fails loudly when upstream renames XDR types or RPC response shapes (`TS2339`, `TS2345`, missing declarations) — fix these before shipping; do not silence them with `any` or `@ts-ignore`.
+- `src/tests/stellarSdkMigration.test.ts` verifies ScVal conversions, envelope parsing, and version boundary conditions offline. It requires no network and no credentials.
+- Exercise transaction building and Soroban simulation paths in your own suite, since those are where XDR and RPC changes appear first.
+
+### Step 4 — Smoke test against testnet (optional, labeled)
+
+A live smoke check needs **network access** to Horizon/Soroban testnet endpoints and, for signing, a **testnet-only keypair**. Never use a mainnet secret key for upgrade verification:
+
+```bash
+RUN_E2E=1 npm test tests/e2e/testnet.test.ts   # requires network access
+```
+
+Failures here are reported as structured `SorokitResult` errors with stable `SorokitErrorCode` values — inspect `result.error.code` and `result.error.message`; nothing is swallowed or reported as success.
+
+### Sorokit breaking changes vs. upstream breaking changes
+
+- **Sorokit breaking change**: public exports, `SorokitResult` shapes, or `SorokitErrorCode` values change. The `sorokit-core` version moves, consult [`docs/migration-guide.md`](migration-guide.md) and [`docs/exports-stability.md`](exports-stability.md), and recompile against the new types.
+- **Upstream breaking change**: `@stellar/stellar-sdk` types, XDR definitions, or RPC payloads change while the Sorokit public API is unchanged. Your lockfile moved outside the supported range — re-pin to the peer version declared by your installed `sorokit-core` and re-run Step 3.
+- Both categories are detected at compile or test time. If an upgrade fails in a way this checklist cannot explain, open an issue with the pinned versions of `sorokit-core` and `@stellar/stellar-sdk`, the failing command, and its output.
+
+---
+
+## 6. Related Test References
 
 - [`src/tests/stellarSdkMigration.test.ts`](../src/tests/stellarSdkMigration.test.ts): Verifies ScVal conversions, XDR envelope parsing, and version boundary conditions.
 - [`src/tests/validation.test.ts`](../src/tests/validation.test.ts): Validates address formats, hashes, and network configurations.
