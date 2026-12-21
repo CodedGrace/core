@@ -847,6 +847,24 @@ export {
 } from "./shared/mainnetSafety";
 export type { MainnetSafetyOptions } from "./shared/mainnetSafety";
 export { getTransactionStatus } from "./transaction/status";
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./transaction/submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./transaction/submissionState";
 export { buildSetOptionsTransaction } from "./transaction/setOptions";
 export { buildAtomicSwap } from "./transaction/atomicSwap";
 export type { SetOptionsParams } from "./transaction/types";

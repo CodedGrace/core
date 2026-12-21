@@ -14,7 +14,7 @@ import { join } from "path";
 import { describe, it, expect } from "vitest";
 import { EN_TRANSLATIONS } from "../../src/shared/i18n";
 
-const ROOT = join(__dirname, "../../..");
+const ROOT = join(__dirname, "../..");
 
 function readFile(path: string): string {
   return readFileSync(path, "utf8");
