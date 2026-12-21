@@ -987,6 +987,21 @@ export type {
   StaleMetadataCheckResult,
   InvalidateMetadataInput,
 } from "./soroban/contractMetadataCompatibility";
+// ─── Structured migration advisories from declared versions (#371) ────────────
+export {
+  parseDeclaredContractVersion,
+  compareDeclaredContractVersions,
+  recommendContractMigrationAdvisory,
+  contractMigrationAdvisoryFromSnapshots,
+  formatContractMigrationAdvisory,
+} from "./soroban/contractMigrationAdvisory";
+export type {
+  DeclaredContractMigrationStep,
+  DeclaredContractVersion,
+  ContractMigrationAdvisoryStatus,
+  ContractMigrationAdvisory,
+  ContractMigrationAdvisoryInput,
+} from "./soroban/contractMigrationAdvisory";
 // ─── Contract error decoding (#391) ───────────────────────────────────────────
 export {
   decodeContractError,

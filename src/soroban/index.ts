@@ -145,6 +145,21 @@ export type {
   StaleMetadataCheckResult,
   InvalidateMetadataInput,
 } from "./contractMetadataCompatibility";
+// ─── Structured migration advisories from declared versions (#371) ───────────
+export {
+  parseDeclaredContractVersion,
+  compareDeclaredContractVersions,
+  recommendContractMigrationAdvisory,
+  contractMigrationAdvisoryFromSnapshots,
+  formatContractMigrationAdvisory,
+} from "./contractMigrationAdvisory";
+export type {
+  DeclaredContractMigrationStep,
+  DeclaredContractVersion,
+  ContractMigrationAdvisoryStatus,
+  ContractMigrationAdvisory,
+  ContractMigrationAdvisoryInput,
+} from "./contractMigrationAdvisory";
 export {
   decodeContractError,
   decodeNestedContractFailure,

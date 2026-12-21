@@ -5,6 +5,11 @@ This guide shows the most common patterns side by side. The main differences are
 - **One client** — wallet, account, transaction, and contract APIs are all on the same object
 - **Typed wallet adapters** — Freighter, xBull, LOBSTR, and Hana are first-class, no manual XDR wrangling
 
+For migrating an application *between deployed contract versions* rather than between SDKs,
+see [`docs/contract-migration-advisories.md`](contract-migration-advisories.md): it derives
+ordered state/API migration recipes from declared contract version metadata without ever
+executing them.
+
 ---
 
 ## Setup
