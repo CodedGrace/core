@@ -1506,7 +1506,30 @@ export {
   getSacBalance,
   buildSacTransfer,
   buildSacApprove,
+  getSacAssetBalance,
+  buildSacAssetTransfer,
+  buildSacAssetApprove,
 } from "./soroban/sacHelpers";
+export type { SacAssetCallContext } from "./soroban/sacHelpers";
+// ─── Early SAC asset metadata validation (#373) ──────────────────────────────
+export {
+  NATIVE_SAC_ASSET_CODE,
+  SAC_NETWORK_PASSPHRASES,
+  collectSacAssetMetadataIssues,
+  validateSacAssetMetadata,
+  resolveSacAssetMetadata,
+  sacAssetContractId,
+  describeSacAssetMetadata,
+} from "./soroban/sacAssetMetadata";
+export type {
+  SacAssetKind,
+  SacNetworkLabel,
+  SacAssetMetadataInput,
+  SacAssetMetadata,
+  SacAssetMetadataField,
+  SacAssetMetadataIssue,
+  SacAssetMetadataValidationResult,
+} from "./soroban/sacAssetMetadata";
 
 // ─── Multi-Contract Sequence Executor (#581) ───────────────────────────────────
 export {

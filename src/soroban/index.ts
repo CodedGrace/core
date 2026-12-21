@@ -182,6 +182,32 @@ export type {
 } from "./contractInteractionBuilder";
 export { validateContractAbi } from "./validateContractAbi";
 
+// ─── Early SAC asset metadata validation (#373) ──────────────────────────────
+export {
+  NATIVE_SAC_ASSET_CODE,
+  SAC_NETWORK_PASSPHRASES,
+  collectSacAssetMetadataIssues,
+  validateSacAssetMetadata,
+  resolveSacAssetMetadata,
+  sacAssetContractId,
+  describeSacAssetMetadata,
+} from "./sacAssetMetadata";
+export type {
+  SacAssetKind,
+  SacNetworkLabel,
+  SacAssetMetadataInput,
+  SacAssetMetadata,
+  SacAssetMetadataField,
+  SacAssetMetadataIssue,
+  SacAssetMetadataValidationResult,
+} from "./sacAssetMetadata";
+export {
+  getSacAssetBalance,
+  buildSacAssetTransfer,
+  buildSacAssetApprove,
+} from "./sacHelpers";
+export type { SacAssetCallContext } from "./sacHelpers";
+
 // ─── Simulation failure display (#137) ────────────────────────────────────────
 export { buildSimulationFailureDisplay } from "./simulationErrorDisplay";
 export type {

@@ -22,6 +22,147 @@ import { prepareContractCall } from "./prepareCall";
 import type { ContractInvokeParams, PreparedContractCall } from "./types";
 import { validatePublicKey } from "../shared/validation";
 import { isValidContractId } from "../shared/utils";
+import {
+  resolveSacAssetMetadata,
+  sacAssetContractId,
+} from "./sacAssetMetadata";
+import type { SacAssetMetadataInput, SacAssetMetadata } from "./sacAssetMetadata";
+
+// ─── Early asset metadata validation for SAC helpers (#373) ──────────────────
+
+/** Shared context for asset-metadata-driven SAC helper calls. */
+export interface SacAssetCallContext {
+  /** Base URL of the Soroban RPC server. */
+  rpcUrl: string;
+  /** Base URL of the Horizon server. */
+  horizonUrl: string;
+  /** Resolved network configuration for the target network. */
+  networkConfig: ResolvedNetworkConfig;
+  /** Asset metadata validated before any invocation is composed. */
+  asset: SacAssetMetadataInput;
+}
+
+interface PreparedSacAssetCall {
+  contractId: string;
+  rpcUrl: string;
+  horizonUrl: string;
+  networkConfig: ResolvedNetworkConfig;
+}
+
+/**
+ * Validate asset metadata and derive the SAC contract address up front.
+ *
+ * Returns field-level `VALIDATION` errors for incomplete or inconsistent
+ * metadata (native asset with an issuer, lowercase issued code, passphrase
+ * that contradicts the resolved network config) before any SDK object is
+ * constructed or any network call is made.
+ */
+function prepareSacAssetCall(
+  input: SacAssetCallContext,
+): SorokitResult<PreparedSacAssetCall> {
+  const resolved = resolveSacAssetMetadata(input?.asset);
+  if (resolved.status === "error") {
+    return err<PreparedSacAssetCall>(resolved.error.code, resolved.error.message);
+  }
+
+  const metadata: SacAssetMetadata = resolved.data;
+  const effectivePassphrase =
+    metadata.networkPassphrase ?? input.networkConfig.networkPassphrase;
+  if (effectivePassphrase !== input.networkConfig.networkPassphrase) {
+    return err<PreparedSacAssetCall>(
+      SorokitErrorCode.VALIDATION,
+      "networkPassphrase — asset metadata declares a passphrase that does not match networkConfig.networkPassphrase. Fix: pass the passphrase of the network the invocation will target.",
+    );
+  }
+
+  const contractId = sacAssetContractId({
+    ...metadata,
+    networkPassphrase: effectivePassphrase,
+  });
+  if (contractId.status === "error") {
+    return err<PreparedSacAssetCall>(
+      contractId.error.code,
+      contractId.error.message,
+    );
+  }
+
+  return ok({
+    contractId: contractId.data,
+    rpcUrl: input.rpcUrl,
+    horizonUrl: input.horizonUrl,
+    networkConfig: input.networkConfig,
+  });
+}
+
+/**
+ * Get the SAC token balance for an account, with asset metadata validated
+ * before the invocation is composed.
+ */
+export async function getSacAssetBalance(
+  input: SacAssetCallContext & { account: string },
+): Promise<SorokitResult<string>> {
+  const prepared = prepareSacAssetCall(input);
+  if (prepared.status === "error") {
+    return err<string>(prepared.error.code, prepared.error.message);
+  }
+  return getSacBalance(
+    prepared.data.rpcUrl,
+    prepared.data.horizonUrl,
+    prepared.data.networkConfig,
+    prepared.data.contractId,
+    input.account,
+  );
+}
+
+/**
+ * Build a prepared SAC transfer call from validated asset metadata.
+ */
+export async function buildSacAssetTransfer(
+  input: SacAssetCallContext & {
+    from: string;
+    to: string;
+    amount: string;
+  },
+): Promise<SorokitResult<PreparedContractCall>> {
+  const prepared = prepareSacAssetCall(input);
+  if (prepared.status === "error") {
+    return err<PreparedContractCall>(prepared.error.code, prepared.error.message);
+  }
+  return buildSacTransfer(
+    prepared.data.rpcUrl,
+    prepared.data.networkConfig,
+    prepared.data.horizonUrl,
+    prepared.data.contractId,
+    input.from,
+    input.to,
+    input.amount,
+  );
+}
+
+/**
+ * Build a prepared SAC approve call from validated asset metadata.
+ */
+export async function buildSacAssetApprove(
+  input: SacAssetCallContext & {
+    owner: string;
+    spender: string;
+    amount: string;
+  },
+): Promise<SorokitResult<PreparedContractCall>> {
+  const prepared = prepareSacAssetCall(input);
+  if (prepared.status === "error") {
+    return err<PreparedContractCall>(prepared.error.code, prepared.error.message);
+  }
+  return buildSacApprove(
+    prepared.data.rpcUrl,
+    prepared.data.networkConfig,
+    prepared.data.horizonUrl,
+    prepared.data.contractId,
+    input.owner,
+    input.spender,
+    input.amount,
+  );
+}
 
 /**
  * Get the SAC token balance for an account.
