@@ -116,3 +116,84 @@ The exported bundle includes:
 - `status`: Aggregated health status (`healthy`, `degraded`, `unavailable`)
 - `checks`: List of endpoint connectivity, wallet adapter availability, and runtime checks
 - `redacted`: Hardcoded to `true` confirming automated sanitization was executed
+
+---
+
+## 6. Diagnostic Field Inventory (#326)
+
+This is the complete set of values the SDK can emit through `runDiagnostics()`, `exportSafeDiagnostics()`, and the telemetry pipeline. Anything not listed here is not collected.
+
+### `runDiagnostics()` / `DiagnosticsReport`
+
+| Field | Example / values | Sensitivity |
+|---|---|---|
+| `status` | `healthy`, `degraded`, `unavailable`, `skipped` | None |
+| `version` | `0.1.0` (SDK version) | None |
+| `network` | `testnet`, `mainnet`, `null` | None — network name only, no passphrase |
+| `timestamp` | ISO-8601 report time | None |
+| `issues`, `recommendations` | Aggregated strings from all checks | Error text; see "Error details" below |
+| `summary` | Counts by status | None |
+| `checks[]` | Per-check results (below) | See rows below |
+
+Each `checks[]` entry contains: `id` (`horizon`, `sorobanRpc`, `walletAdapter`, `networkConfig`, `environment`), `name`, `status`, `message`, `latencyMs` (or `null` for local checks), `issues[]`, and `recommendations[]`.
+
+### `exportSafeDiagnostics()` / `SafeDiagnosticsExport`
+
+| Field | Contents | Sanitization |
+|---|---|---|
+| `sdkVersion` | SDK version string | None needed |
+| `network` | Network name | None needed |
+| `timestamp` | Export time | None needed |
+| `status` | Aggregated status | None needed |
+| `summary` | Status counts | None needed |
+| `issues`, `recommendations` | Sanitized strings | Message text is passed through `sanitizeDiagnosticsMetadata` |
+| `checks[]` | `name`, `status`, `message`, `latencyMs`, `issues[]`, `recommendations[]` | Same sanitization as above |
+| `metadata` | Optional caller-supplied application metadata | Sensitive keys and Stellar secret-shaped strings replaced with `"[REDACTED]"` |
+| `redacted` | Literal `true` | Marks that sanitization ran |
+
+### Telemetry spans and metrics (`initTelemetry()`)
+
+Operation name, duration, status code, wallet adapter identifier (for example `freighter`), network identifier, and cache hit/miss counters. When an application attaches span attributes, only attributes it sets are recorded — the SDK does not add account data on its own.
+
+### What may appear in logs or exported diagnostics
+
+- **Request metadata**: endpoint hostnames for Horizon and Soroban RPC, HTTP status codes, round-trip latency, retry and circuit-breaker state. No authorization headers, cookies, or URL credentials are recorded.
+- **Public identifiers**: the Stellar network name and wallet adapter identifier by default. Public account addresses (`G...`) appear only when the caller passes them into an operation or attaches them as span attributes; treat them as pseudonymous identifiers under your own data policy.
+- **Error details**: stable `SorokitErrorCode` values, human-readable messages, and host-level endpoint context from checks. Raw transaction envelopes, signatures, and key material are never included.
+
+---
+
+## 7. Redaction Responsibilities
+
+### What the SDK redacts
+
+- Telemetry span attributes: keys matching secret/password/token/mnemonic/private/seed/authorization/API-key/payload/envelope-XDR/signature patterns, plus any string shaped like a Stellar secret key (`S` followed by 55 base-32 characters), are replaced with `"[REDACTED]"` recursively before export.
+- Diagnostics exports: every `issues`/`recommendations`/`checks` string and any caller-supplied `metadata` pass through `sanitizeDiagnosticsMetadata`, which applies the same key-pattern and secret-string rules.
+- Endpoint URLs are reported at host level; query strings that could carry credentials are not emitted.
+
+### What the application must redact
+
+The SDK can only sanitize the data that flows through its telemetry and diagnostics APIs. It cannot redact what the host application writes to its own logs, error trackers, or request logs. Before shipping logs or exported diagnostics:
+
+1. **Never log secret keys** — Stellar secret keys (`S...`) or `SC...` seeds. If a key reaches a log line, treat it as compromised and rotate it.
+2. **Never log seed phrases or mnemonics.** Key-management helpers accept them as inputs; they must not be recorded on success or failure paths.
+3. **Never log signed payloads or transaction envelopes** (`envelope_xdr`, signature bytes). They can disclose balances, counterparties, and authorization structure.
+4. **Do not log sensitive user data** — personal identifiers, off-chain account data, or user-provided amounts the SDK did not already classify as operational metadata.
+5. Apply the same rules to third-party sinks (Sentry, OTLP collectors, log shippers) — configure their scrubbers, since ingestion often logs payloads verbatim before any SDK-side sanitization applies.
+
+### Opting out
+
+- Do not call `initTelemetry()` — spans and metrics are no-ops by default.
+- Call `initTelemetry({ enabled: false })`, or `disableTelemetry()` (also available as `shutdownTelemetry()`) to stop collection at runtime.
+- Prefer `exporter: "none"` or `"memory"` unless you have reviewed where the exporter sends data.
+- For diagnostics, either skip `runDiagnostics()` entirely or export only the fields you need from `exportSafeDiagnostics()` rather than logging the raw report.
+
+---
+
+## 8. Failure Behavior of Diagnostic Collection
+
+- Connectivity checks (`horizon`, `sorobanRpc`) issue real HTTP requests to the configured endpoints. **Network access is required** for those checks; offline runs report them as `unavailable`, not as healthy.
+- Check results always carry an explicit status — `healthy`, `degraded`, `unavailable`, or `skipped` — and never substitute a success-shaped payload for a failed check.
+- Timeouts, refused connections, and slow endpoints (>1500 ms by default) surface as `degraded`/`unavailable` with actionable `recommendations`; nothing is silently swallowed.
+- No credentials are required or transmitted by any diagnostic path; checks target public network endpoints only.
+
