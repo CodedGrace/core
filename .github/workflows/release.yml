@@ -1,5 +1,9 @@
 name: Release
 
+# Apply only to this tag workflow, leaving local npm defaults untouched.
+env:
+  NPM_CONFIG_PROVENANCE: "true"
+
 # Trigger only on version tags pushed to the repository.
 # Tag format: v<semver>, e.g. v1.2.3
 on:
@@ -125,6 +129,25 @@ jobs:
         with:
           name: dist-${{ needs.validate-tag.outputs.version }}
           path: dist/
+
+      - name: Verify npm provenance before announcing the release
+        env:
+          VERSION: ${{ needs.validate-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if npm view "sorokit-core@$VERSION" dist.attestations --json \
+              --prefer-online --registry=https://registry.npmjs.org/ | \
+              jq -e -s 'length == 1 and
+                (.[0].url | startswith("https://registry.npmjs.org/-/npm/v1/attestations/")) and
+                (.[0].provenance.predicateType | startswith("https://slsa.dev/provenance/"))'; then
+              exit 0
+            fi
+            echo "Attempt $attempt: waiting for npm provenance on sorokit-core@$VERSION"
+            if [[ "$attempt" != 5 ]]; then sleep 10; fi
+          done
+          echo "::error::Missing or invalid npm provenance for sorokit-core@$VERSION"
+          exit 1
 
       - name: Build release summary
         id: summary
