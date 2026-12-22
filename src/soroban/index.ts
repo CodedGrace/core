@@ -597,3 +597,38 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Strict XDR argument validation (#372) ────────────────────────────────────
+export { validateArgsStrict, encodeContractArgsStrict } from "./strictArgDecoding";
+export type {
+  StrictArgIssue,
+  StrictArgValidationResult,
+  StrictArgOptions,
+} from "./strictArgDecoding";
+
+// ─── Multi-endpoint simulation comparison (#377) ──────────────────────────────
+export { compareSimulationEndpoints } from "./simulationComparison";
+export type {
+  SimulationEndpoint,
+  EndpointSimulationResult,
+  SimulationMismatch,
+  SimulationComparisonReport,
+} from "./simulationComparison";
+
+// ─── Snapshot restore target preflight validation (#370) ──────────────────────
+export { validateSnapshotRestoreTarget } from "./snapshotRestoreValidation";
+export type {
+  SnapshotRestoreValidationResult,
+  SnapshotRestoreValidationOptions,
+  SnapshotRestoreIssue,
+} from "./snapshotRestoreValidation";
+
+// ─── Authorization expiration detection (#376) ────────────────────────────────
+export { checkAuthExpiration, checkAuthExpirationBatch } from "./authExpiration";
+export type {
+  AuthorizationExpiry,
+  AuthExpirationCheckInput,
+  AuthExpirationCheckResult,
+  BatchAuthExpirationInput,
+  BatchAuthExpirationResult,
+} from "./authExpiration";
