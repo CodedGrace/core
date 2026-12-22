@@ -116,3 +116,43 @@ The exported bundle includes:
 - `status`: Aggregated health status (`healthy`, `degraded`, `unavailable`)
 - `checks`: List of endpoint connectivity, wallet adapter availability, and runtime checks
 - `redacted`: Hardcoded to `true` confirming automated sanitization was executed
+
+---
+
+## 6. Redactable Export UI (`DiagnosticsExportPanel`)
+
+The `DiagnosticsExportPanel` React component (available in `examples/react-wallet-connect/src/DiagnosticsExport.tsx`) provides a user-visible, field-by-field redaction flow on top of the programmatic `exportSafeDiagnostics` API.
+
+### Fields included by default
+
+The panel flattens a `DiagnosticsReport` into the following categories:
+
+| Field key | Label | Contents |
+|-----------|-------|----------|
+| `version` | SDK Version | Installed SDK version string |
+| `timestamp` | Timestamp | ISO-8601 time the report was generated |
+| `status` | Overall Status | Aggregated health status |
+| `check.<id>` | `<check name> (<status>)` | One-line message from each check |
+| `issues` | Issues | All check issues joined by `"; "` |
+
+### How to redact a field before export
+
+Each field row shows a checkbox. Checking the checkbox marks the field for redaction. The field's value is immediately replaced with `[REDACTED]` in the preview. Only unchecked (non-redacted) fields are written to the exported JSON.
+
+```
+☑ SDK Version          [REDACTED]
+☐ Timestamp            2024-01-01T00:00:00Z
+☐ Overall Status       healthy
+```
+
+### Sensitive fields are pre-selected
+
+Any field whose value matches the secret pattern (`/secret|privatekey|private_key|seed|mnemonic/i`) is automatically flagged with a **⚠ Sensitive** badge and its checkbox is checked by default. A `role="alert"` notice is shown at the top of the panel when at least one sensitive field is present. The Export button remains disabled until every sensitive field is redacted, preventing accidental leakage.
+
+### Serializer safety check
+
+`serializeForExport` applies redactions, builds a plain object from non-redacted fields only, and then runs `containsSecret` on the resulting JSON string. If a secret pattern is still present in the output — for example because a non-sensitive field unexpectedly contained one — the function throws and the export is aborted. The error is surfaced to the user in a `role="alert"` element inside the panel.
+
+### Triggering a download
+
+`DiagnosticsExportPanel` accepts an `onExport` callback that receives the final JSON string. The `DiagnosticsPanel` integration in `examples/react-wallet-connect/src/DiagnosticsPanel.tsx` creates a temporary `<a download="sorokit-diagnostics.json">` element and programmatically clicks it, triggering a browser file download. A server-side rendering guard (`typeof document === "undefined"`) prevents this from running outside browser environments.

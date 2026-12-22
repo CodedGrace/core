@@ -29,6 +29,7 @@ import {
   formatLatency,
   containsSecret,
 } from "./diagnosticsUtils";
+import { DiagnosticsExportPanel } from "./DiagnosticsExport";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -246,6 +247,24 @@ export function DiagnosticsPanel({
                 ))}
               </div>
             )}
+
+            {/* Redactable export panel */}
+            <DiagnosticsExportPanel
+              report={report}
+              onExport={(json) => {
+                // SSR guard: document is not available outside the browser.
+                if (typeof document === "undefined") return;
+                const blob = new Blob([json], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement("a");
+                anchor.href = url;
+                anchor.download = "sorokit-diagnostics.json";
+                document.body.appendChild(anchor);
+                anchor.click();
+                document.body.removeChild(anchor);
+                URL.revokeObjectURL(url);
+              }}
+            />
           </div>
         )}
       </div>

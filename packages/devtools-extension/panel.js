@@ -72,14 +72,20 @@ function render() {
   countEl.textContent = `${visible.length} event${visible.length === 1 ? "" : "s"}`;
 
   timelineEl.innerHTML = "";
+  const STATUS_LABELS = { start: "▶ start", ok: "✓ ok", error: "✗ error" };
+
   for (const event of visible) {
     const li = document.createElement("li");
     li.dataset.seq = String(event.seq);
     if (event.seq === selectedSeq) li.classList.add("selected");
 
+    const ariaText = `${event.operation}, ${event.status}`;
+    li.setAttribute("aria-label", ariaText);
+    li.setAttribute("title", ariaText);
+
     const badge = document.createElement("span");
     badge.className = `badge ${event.status}`;
-    badge.textContent = event.status;
+    badge.textContent = STATUS_LABELS[event.status] ?? event.status;
 
     const label = document.createElement("span");
     label.textContent = event.operation;
