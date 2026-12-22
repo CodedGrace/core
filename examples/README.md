@@ -69,3 +69,9 @@ When updating `sorokit-core` or adding new SDK features, contributors must valid
 3. [ ] **Clean Typecheck**: Run `npm run typecheck:examples` and ensure 0 TypeScript compilation errors.
 4. [ ] **Framework Independence**: Ensure state management in examples (e.g. React `useState`, Vue `ref`) wraps the SDK cleanly without leaking framework dependencies into SDK calls.
 5. [ ] **No Hardcoded Secrets**: Ensure examples use Testnet or environment variables and never commit real secret keys (`S...`) or mainnet credentials.
+
+---
+
+## 5. Full Contribution Guide
+
+For detailed instructions on adding, updating, reviewing, and testing examples — including network-free fixture expectations, manual credential requirements, and CI coverage — see the [Examples Contribution Guide](../docs/examples-contribution-guide.md).
