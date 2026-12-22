@@ -63,6 +63,20 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Keyboard navigation and focus management
+
+The panel is fully keyboard-navigable:
+
+- Timeline list items are focusable (`tabindex="0"`) and can be activated with
+  **Enter** or **Space**, matching the behaviour of native buttons.
+- Opening a detail view moves focus into the `#details` pre element so a screen
+  reader immediately reads the event fields without requiring extra navigation.
+- A labeled **"✕ Close"** button (`aria-label="Close event detail"`) appears in
+  the detail section whenever a detail is open. Activating it returns focus to
+  the timeline row that opened the detail, restoring the user's reading position.
+- The detail section carries `aria-live="polite"` so its updates are announced
+  to assistive technology without interrupting the user's current task.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't

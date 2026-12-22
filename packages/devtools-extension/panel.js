@@ -10,6 +10,9 @@
 const events = [];
 let selectedSeq = null;
 let paused = false;
+// Tracks the timeline li that last opened the detail pane, so focus can be
+// returned to it when the user closes the detail view.
+let lastFocusedItem = null;
 
 const timelineEl = document.getElementById("timeline");
 const detailsEl = document.getElementById("details");
@@ -17,6 +20,7 @@ const countEl = document.getElementById("count");
 const filterEl = document.getElementById("filter");
 const pauseEl = document.getElementById("pause");
 const clearEl = document.getElementById("clear");
+const closeDetailEl = document.getElementById("close-detail");
 
 const pendingStarts = new Map(); // operation -> array of { seq, timestamp }
 
@@ -75,6 +79,8 @@ function render() {
   for (const event of visible) {
     const li = document.createElement("li");
     li.dataset.seq = String(event.seq);
+    li.setAttribute("tabindex", "0");
+    li.setAttribute("aria-label", `${event.status}: ${event.operation}`);
     if (event.seq === selectedSeq) li.classList.add("selected");
 
     const badge = document.createElement("span");
@@ -94,10 +100,19 @@ function render() {
       li.appendChild(duration);
     }
 
-    li.addEventListener("click", () => {
+    const openDetail = () => {
       selectedSeq = event.seq;
+      lastFocusedItem = li;
       showDetails(event);
       render();
+    };
+
+    li.addEventListener("click", openDetail);
+    li.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openDetail();
+      }
     });
 
     timelineEl.appendChild(li);
@@ -118,7 +133,20 @@ function showDetails(event) {
   if (record.context?.errorMessage) lines.push(`errorMessage: ${record.context.errorMessage}`);
   lines.push("", "context:", JSON.stringify(record.context ?? {}, null, 2));
   detailsEl.textContent = lines.join("\n");
+  closeDetailEl.hidden = false;
+  detailsEl.focus();
 }
+
+closeDetailEl.addEventListener("click", () => {
+  detailsEl.textContent = "Select an event to see full context.";
+  closeDetailEl.hidden = true;
+  selectedSeq = null;
+  if (lastFocusedItem) {
+    lastFocusedItem.focus();
+  }
+  lastFocusedItem = null;
+  render();
+});
 
 filterEl.addEventListener("input", render);
 pauseEl.addEventListener("change", () => {
@@ -129,6 +157,8 @@ clearEl.addEventListener("click", () => {
   pendingStarts.clear();
   selectedSeq = null;
   detailsEl.textContent = "Select an event to see full context.";
+  closeDetailEl.hidden = true;
+  lastFocusedItem = null;
   render();
 });
 
