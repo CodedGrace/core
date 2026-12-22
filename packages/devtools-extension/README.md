@@ -63,6 +63,22 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Responsive layout
+
+The panel stacks vertically at ≤ 480 px so it stays usable when the browser
+docks DevTools as a narrow side panel. At that breakpoint the timeline moves
+above the detail pane (instead of sitting side-by-side), and the timeline's
+height is capped at 40 vh so both sections remain visible without scrolling
+the whole page.
+
+Long identifiers in the detail pane — Stellar public keys, transaction hashes,
+contract IDs — wrap across lines with `overflow-wrap: break-word` and
+`word-break: break-all`, so the pane never causes horizontal scrolling.
+
+In the timeline list, operation names longer than 20 characters are shortened
+to `first8…last8` to keep each row compact. Hovering the label shows the full
+string in a native `title` tooltip.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't

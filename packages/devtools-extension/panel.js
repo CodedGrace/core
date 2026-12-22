@@ -20,6 +20,16 @@ const clearEl = document.getElementById("clear");
 
 const pendingStarts = new Map(); // operation -> array of { seq, timestamp }
 
+/**
+ * Truncates a string longer than 20 characters to "first8...last8" so that
+ * long identifiers (public keys, hashes) stay legible in the compact timeline
+ * list. The full string is preserved in the element's title attribute.
+ */
+function truncateId(str) {
+  if (typeof str !== "string" || str.length <= 20) return str;
+  return `${str.slice(0, 8)}...${str.slice(-8)}`;
+}
+
 function pairWithStart(operation, timestamp) {
   const stack = pendingStarts.get(operation);
   if (!stack || stack.length === 0) return null;
@@ -82,7 +92,8 @@ function render() {
     badge.textContent = event.status;
 
     const label = document.createElement("span");
-    label.textContent = event.operation;
+    label.textContent = truncateId(event.operation);
+    label.title = event.operation;
 
     li.appendChild(badge);
     li.appendChild(label);
