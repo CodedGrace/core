@@ -63,6 +63,25 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Network and endpoint health indicator
+
+A health bar above the toolbar shows two separate labelled items:
+
+| Label | What it shows |
+|-------|---------------|
+| **Network** | The Stellar network selected by the app (mainnet / testnet / futurenet / custom). Read from the `network` field in log record context. |
+| **Endpoint** | Health of the configured Soroban RPC endpoint: **Healthy**, **Degraded**, **Down**, or **Unknown**. |
+
+Health state transitions:
+
+- Starts at **Unknown** — never assumes the endpoint is healthy before seeing a successful response.
+- Transitions to **Healthy** when any SDK operation succeeds (`status: "ok"`).
+- Transitions to **Degraded** when a timeout or rate-limit error is observed.
+- Transitions to **Down** when a network connectivity or RPC error is observed.
+- Transitions back to **Healthy** when a subsequent operation succeeds (recovery).
+
+Health is conveyed via both text label and background color so the indicator remains usable in high-contrast and color-blind contexts. The error message is shown in a truncated tooltip when the endpoint is degraded or down.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't

@@ -91,3 +91,89 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ── Health indicator bar ─────────────────────────────────────────────────── */
+
+#health-container {
+  border-bottom: 1px solid #ddd;
+  background: #fafafa;
+}
+
+.health-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+
+.health-network-label,
+.health-endpoint-label {
+  font-weight: 600;
+  color: #555;
+}
+
+.health-network-value {
+  font-weight: 500;
+  color: #1b1b1b;
+  text-transform: capitalize;
+}
+
+.health-sep {
+  color: #ccc;
+}
+
+.health-endpoint-badge {
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+/* Text + background — never color alone */
+.health-healthy {
+  background: #d7f5dd;
+  color: #1a7431;
+}
+
+.health-degraded {
+  background: #fff3cd;
+  color: #7a5700;
+}
+
+.health-down {
+  background: #fbdada;
+  color: #9c1c1c;
+}
+
+.health-unknown {
+  background: #e8e8e8;
+  color: #555;
+}
+
+.health-endpoint-url {
+  color: #666;
+  font-family: monospace;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.health-checked {
+  color: #999;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.health-error-text {
+  color: #9c1c1c;
+  font-size: 10px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
