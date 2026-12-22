@@ -6,6 +6,11 @@
 // completion record (context.status === "ok" or "error") with the same
 // context.operation name. We pair them by (operation, nearest unmatched
 // start) to compute a duration, since records don't carry a shared call id.
+//
+// User-facing text is sourced from strings.js (SorokitStrings). To add a
+// locale, call SorokitStrings.setStrings(myLocale) before this script runs.
+
+const { t } = SorokitStrings;
 
 const events = [];
 let selectedSeq = null;
@@ -17,6 +22,20 @@ const countEl = document.getElementById("count");
 const filterEl = document.getElementById("filter");
 const pauseEl = document.getElementById("pause");
 const clearEl = document.getElementById("clear");
+
+// Apply localized text to static UI elements.
+clearEl.textContent = t("toolbar.button.clear");
+filterEl.placeholder = t("toolbar.filter.placeholder");
+detailsEl.textContent = t("details.placeholder");
+// The pause label is set in HTML but keep it aligned with the string table.
+const pauseLabelEl = pauseEl.closest("label");
+if (pauseLabelEl) {
+  // Preserve the checkbox child and append translated text.
+  const checkbox = pauseLabelEl.querySelector("input");
+  pauseLabelEl.textContent = "";
+  if (checkbox) pauseLabelEl.appendChild(checkbox);
+  pauseLabelEl.appendChild(document.createTextNode(` ${t("toolbar.label.pause")}`));
+}
 
 const pendingStarts = new Map(); // operation -> array of { seq, timestamp }
 
@@ -69,7 +88,10 @@ function matchesFilter(event, query) {
 function render() {
   const query = filterEl.value.trim();
   const visible = events.filter((e) => matchesFilter(e, query));
-  countEl.textContent = `${visible.length} event${visible.length === 1 ? "" : "s"}`;
+  const count = visible.length;
+  countEl.textContent = count === 1
+    ? t("toolbar.count.singular", { count })
+    : t("toolbar.count.plural", { count });
 
   timelineEl.innerHTML = "";
   for (const event of visible) {
@@ -79,7 +101,7 @@ function render() {
 
     const badge = document.createElement("span");
     badge.className = `badge ${event.status}`;
-    badge.textContent = event.status;
+    badge.textContent = t(`badge.${event.status}`) || event.status;
 
     const label = document.createElement("span");
     label.textContent = event.operation;
@@ -90,7 +112,7 @@ function render() {
     if (event.durationMs !== null) {
       const duration = document.createElement("span");
       duration.className = "duration";
-      duration.textContent = `${event.durationMs}ms`;
+      duration.textContent = `${event.durationMs}${t("details.field.duration.unit")}`;
       li.appendChild(duration);
     }
 
@@ -107,16 +129,16 @@ function render() {
 function showDetails(event) {
   const { record, durationMs } = event;
   const lines = [
-    `operation: ${event.operation}`,
-    `status:    ${event.status}`,
-    `module:    ${record.module}`,
-    `level:     ${record.level}`,
-    `timestamp: ${record.timestamp}`,
+    `${t("details.field.operation")}: ${event.operation}`,
+    `${t("details.field.status")}:    ${event.status}`,
+    `${t("details.field.module")}:    ${record.module}`,
+    `${t("details.field.level")}:     ${record.level}`,
+    `${t("details.field.timestamp")}: ${record.timestamp}`,
   ];
-  if (durationMs !== null) lines.push(`duration:  ${durationMs}ms`);
-  if (record.context?.errorCode) lines.push(`errorCode: ${record.context.errorCode}`);
-  if (record.context?.errorMessage) lines.push(`errorMessage: ${record.context.errorMessage}`);
-  lines.push("", "context:", JSON.stringify(record.context ?? {}, null, 2));
+  if (durationMs !== null) lines.push(`${t("details.field.duration")}:  ${durationMs}${t("details.field.duration.unit")}`);
+  if (record.context?.errorCode) lines.push(`${t("details.field.errorCode")}: ${record.context.errorCode}`);
+  if (record.context?.errorMessage) lines.push(`${t("details.field.errorMessage")}: ${record.context.errorMessage}`);
+  lines.push("", `${t("details.field.context")}:`, JSON.stringify(record.context ?? {}, null, 2));
   detailsEl.textContent = lines.join("\n");
 }
 
@@ -128,7 +150,7 @@ clearEl.addEventListener("click", () => {
   events.length = 0;
   pendingStarts.clear();
   selectedSeq = null;
-  detailsEl.textContent = "Select an event to see full context.";
+  detailsEl.textContent = t("details.placeholder");
   render();
 });
 
