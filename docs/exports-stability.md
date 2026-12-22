@@ -59,3 +59,53 @@ To guarantee that breaking changes, unexported symbols, or leaked internals neve
   2. Loads each bundle in a fresh Node.js runtime and validates the presence of all expected symbols.
   3. Verifies that internal implementation files (e.g. `src/shared/cache.ts`) are **not** leaked into `dist/shared/public.js`.
   4. Validates that package metadata `exports` targets exist and match declaration outputs.
+
+---
+
+## Node Server Import Guide
+
+This section answers: *which subpath exports are safe for Node.js server code, and which ones may load browser-only optional dependencies?*
+
+### Server-safe subpaths
+
+The following subpath exports contain no browser-specific code and carry no dependency on the optional peer packages `@creit.tech/stellar-wallets-kit` or `@walletconnect/sign-client`. They can be imported freely in any Node.js server, edge runtime, or SSR bundle:
+
+| Subpath | What it provides |
+| :--- | :--- |
+| `./network` | Endpoint registry, failover pool, network config resolution |
+| `./transaction` | Transaction building, fee estimation, signing helpers |
+| `./soroban` | Soroban contract invocation, simulation, event decoding |
+| `./account` | Account loading, balance inspection, sequence management |
+| `./shared` | Validation helpers, amount/stroop conversion, mainnet safety checks |
+| `./core` | Minimal client bootstrap without heavy optional wallet adapters |
+| `.` (root) | Canonical entrypoint — safe for both Node and browser when optional peers are absent |
+
+### Browser-only subpath
+
+| Subpath | Why it may load browser-only code |
+| :--- | :--- |
+| `./wallet` | Wallet adapters (`FreighterAdapter`, `LobstrAdapter`, `WalletConnectAdapter`, etc.) depend on `@creit.tech/stellar-wallets-kit` and `@walletconnect/sign-client`, which are optional peer dependencies. These adapters guard browser-only globals, but the packages themselves are not installed in a typical server environment. |
+
+Avoid importing `sorokit-core/wallet` in server-only code. Use it only in browser or isomorphic entry points where the optional peers are installed.
+
+### Verifying server-safe imports in CI
+
+The `validate:exports` script checks every subpath listed in the `package.json` exports map for the presence of `types`, `import`, and `require` targets. Run it after any change to the exports map:
+
+```bash
+npm run validate:exports
+```
+
+An automated version of the same check runs in GitHub Actions on every pull request (see `.github/workflows/ci.yml`).
+
+The test suite also includes `src/tests/nodeServerImports.test.ts`, which:
+- Reads `package.json` at runtime and asserts that all server-safe subpaths are present in the exports map.
+- Confirms that `./wallet` is separately keyed and not merged into server-safe subpaths.
+- Attempts to `require('@creit.tech/stellar-wallets-kit')` and asserts that any failure is `MODULE_NOT_FOUND` — never an unhandled crash.
+- Imports `createEndpointRegistry`, `EndpointPool`, and `buildPaymentTransaction` directly to confirm their public surface contains no browser wallet types.
+
+Run the guard with:
+
+```bash
+npm test -- --reporter=verbose src/tests/nodeServerImports.test.ts
+```
