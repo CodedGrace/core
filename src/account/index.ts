@@ -94,6 +94,10 @@ export type {
 } from "./subscriptions";
 export type { BalanceAlertConfig } from "./createBalanceAlert";
 
+// ─── Account empty-state classification (#347) ────────────────────────────────
+export { classifyAccountState, accountStateLabel } from "./accountState";
+export type { AccountLoadState } from "./accountState";
+
 export { getSigners, getThresholds, analyzeSigningRequirement } from "./signers";
 export type { AccountSigner, AccountSigners, AccountThresholds, SigningOperation, SigningRequirement } from "./signers";
 export { getPaymentHistory } from "./paymentHistory";
