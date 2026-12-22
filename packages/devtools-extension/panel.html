@@ -13,8 +13,32 @@
       <span id="count">0 events</span>
     </div>
     <div id="layout">
-      <ul id="timeline"></ul>
-      <pre id="details">Select an event to see full context.</pre>
+      <ul id="timeline" role="list" aria-label="SDK operation timeline"></ul>
+      <div id="details-pane" role="region" aria-label="Event details">
+        <div id="simulation-detail" hidden>
+          <section class="sim-section" id="sim-status-section" aria-labelledby="sim-status-heading">
+            <h2 id="sim-status-heading" class="sim-heading">Status</h2>
+            <div id="sim-status-body"></div>
+          </section>
+          <section class="sim-section" id="sim-diagnostics-section" aria-labelledby="sim-diag-heading">
+            <h2 id="sim-diag-heading" class="sim-heading">Diagnostics</h2>
+            <div id="sim-diagnostics-body"></div>
+          </section>
+          <section class="sim-section" id="sim-resources-section" aria-labelledby="sim-res-heading">
+            <h2 id="sim-res-heading" class="sim-heading">Resource Estimates <span class="estimate-note">(pre-flight only — not confirmed outcomes)</span></h2>
+            <div id="sim-resources-body"></div>
+          </section>
+          <section class="sim-section" id="sim-action-section" aria-labelledby="sim-action-heading">
+            <h2 id="sim-action-heading" class="sim-heading">Required Action</h2>
+            <div id="sim-action-body"></div>
+          </section>
+          <details class="sim-raw">
+            <summary>Raw context</summary>
+            <pre id="sim-raw-pre"></pre>
+          </details>
+        </div>
+        <pre id="details" aria-live="polite">Select an event to see full context.</pre>
+      </div>
     </div>
     <script src="panel.js"></script>
   </body>
