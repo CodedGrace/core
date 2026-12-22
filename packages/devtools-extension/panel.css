@@ -1,32 +1,52 @@
+:root {
+  --badge-ok-bg: #d7f5dd;
+  --badge-ok-color: #1a7431;
+  --badge-error-bg: #fbdada;
+  --badge-error-color: #9c1c1c;
+  --badge-start-bg: #e0e0e0;
+  --badge-start-color: #444;
+  --toolbar-bg: #f6f6f6;
+  --border-color: #ddd;
+  --row-hover-bg: #f0f6ff;
+  --row-selected-bg: #d9ecff;
+  --text-color: #1b1b1b;
+  --muted-color: #777;
+  --duration-color: #888;
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 12px;
-  color: #1b1b1b;
+  color: var(--text-color);
+  overflow-x: hidden;
 }
 
 #toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid #ddd;
-  background: #f6f6f6;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--toolbar-bg);
 }
 
 #filter {
   flex: 1;
+  min-width: 0;
   padding: 3px 6px;
 }
 
 #count {
-  color: #777;
+  color: var(--muted-color);
   white-space: nowrap;
 }
 
 #layout {
   display: flex;
   height: calc(100vh - 33px);
+  overflow-x: hidden;
 }
 
 #timeline {
@@ -35,7 +55,7 @@ body {
   padding: 0;
   width: 45%;
   overflow-y: auto;
-  border-right: 1px solid #ddd;
+  border-right: 1px solid var(--border-color);
 }
 
 #timeline li {
@@ -48,11 +68,11 @@ body {
 }
 
 #timeline li:hover {
-  background: #f0f6ff;
+  background: var(--row-hover-bg);
 }
 
 #timeline li.selected {
-  background: #d9ecff;
+  background: var(--row-selected-bg);
 }
 
 #timeline li .badge {
@@ -64,22 +84,22 @@ body {
 }
 
 .badge.start {
-  background: #e0e0e0;
-  color: #444;
+  background: var(--badge-start-bg);
+  color: var(--badge-start-color);
 }
 
 .badge.ok {
-  background: #d7f5dd;
-  color: #1a7431;
+  background: var(--badge-ok-bg);
+  color: var(--badge-ok-color);
 }
 
 .badge.error {
-  background: #fbdada;
-  color: #9c1c1c;
+  background: var(--badge-error-bg);
+  color: var(--badge-error-color);
 }
 
 #timeline li .duration {
-  color: #888;
+  color: var(--duration-color);
   margin-left: auto;
 }
 
@@ -90,4 +110,91 @@ body {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+/* Narrow side-panel layout: stack timeline above details */
+@media (max-width: 480px) {
+  #layout {
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100vh - 33px);
+  }
+
+  #timeline {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+    max-height: 40vh;
+  }
+
+  #details {
+    word-break: break-all;
+    overflow-wrap: break-word;
+  }
+}
+
+/* Dark mode */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --badge-ok-bg: #1a3d22;
+    --badge-ok-color: #6ee685;
+    --badge-error-bg: #3d1a1a;
+    --badge-error-color: #f08080;
+    --badge-start-bg: #3a3a3a;
+    --badge-start-color: #ccc;
+    --toolbar-bg: #2a2a2a;
+    --border-color: #444;
+    --row-hover-bg: #1e2d40;
+    --row-selected-bg: #1a3a5c;
+    --text-color: #e8e8e8;
+    --muted-color: #aaa;
+    --duration-color: #999;
+  }
+
+  body {
+    background: #1e1e1e;
+  }
+
+  #details {
+    background: #1e1e1e;
+  }
+}
+
+/* Reduced motion: disable any animations or transitions */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* High-contrast (forced-colors) mode: use system colors for all state indicators */
+@media (forced-colors: active) {
+  .badge.ok,
+  .badge.error,
+  .badge.start {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  #timeline li.selected {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  #timeline li.selected .badge {
+    border-color: HighlightText;
+    color: HighlightText;
+  }
+
+  #timeline li:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  #details {
+    border: 1px solid ButtonText;
+  }
 }

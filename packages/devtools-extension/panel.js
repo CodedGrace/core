@@ -75,6 +75,7 @@ function render() {
   for (const event of visible) {
     const li = document.createElement("li");
     li.dataset.seq = String(event.seq);
+    li.setAttribute("aria-label", `${event.status}: ${event.operation}`);
     if (event.seq === selectedSeq) li.classList.add("selected");
 
     const badge = document.createElement("span");
@@ -105,6 +106,7 @@ function render() {
 }
 
 function showDetails(event) {
+  // No animation is applied here; detail text updates are instant to respect reduced-motion preferences.
   const { record, durationMs } = event;
   const lines = [
     `operation: ${event.operation}`,

@@ -63,6 +63,23 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Accessibility and motion
+
+The panel styles adapt to three user preferences:
+
+- **High-contrast (forced-colors) mode**: badge backgrounds are replaced with
+  `ButtonFace`/`ButtonText` system colors, and selected timeline rows use the
+  `Highlight`/`HighlightText` pair. No information is conveyed by color alone.
+- **Reduced-motion**: the `prefers-reduced-motion: reduce` media query disables
+  all CSS animations and transitions in the panel. Detail updates are plain text
+  rewrites — no fade or slide — so this preference is automatically respected.
+- **Dark mode**: a `prefers-color-scheme: dark` block inverts backgrounds and
+  rebalances badge contrast for dark DevTools themes.
+
+All CSS state variables are defined as custom properties in `:root` and
+overridden per media query, so a downstream fork can retheme the panel by
+changing the properties without touching any other selectors.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't
