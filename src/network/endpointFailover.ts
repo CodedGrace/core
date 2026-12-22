@@ -2,6 +2,24 @@ import { err, ok, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
 import type { EndpointRegistry, EndpointType } from "./endpointRegistry";
 
+export type FailoverEventType = "failover" | "recovery" | "degraded";
+
+export interface FailoverEvent {
+  type: FailoverEventType;
+  /** The endpoint that failed or recovered */
+  endpoint: string;
+  /** The endpoint being transitioned to (for failover events) */
+  nextEndpoint?: string;
+  /** Number of consecutive failures on this endpoint */
+  consecutiveFailures: number;
+  /** Timestamp of the event */
+  timestamp: number;
+  /** HTTP status code if available, never includes credentials */
+  statusCode?: number;
+}
+
+export type FailoverHook = (event: FailoverEvent) => void | Promise<void>;
+
 export interface EndpointHealth {
   endpoint: string;
   healthy: boolean;
@@ -28,6 +46,12 @@ export interface EndpointFailoverOptions {
    * @default "horizon"
    */
   registryType?: EndpointType | undefined;
+  /**
+   * Optional hook called (non-blocking) whenever a failover or recovery
+   * transition occurs. Hook errors are swallowed so they cannot affect the
+   * operation result or the pool state machine (#388).
+   */
+  onFailoverEvent?: FailoverHook;
 }
 
 export interface EndpointHealthCheckResult {
@@ -65,6 +89,7 @@ export class EndpointPool {
   private readonly recoveryIntervalMs: number;
   private readonly registryRef: EndpointRegistry | undefined;
   private readonly registryType: EndpointType;
+  readonly onFailoverEvent: FailoverHook | undefined;
   private monitor: ReturnType<typeof setInterval> | undefined;
   private cursor = 0;
 
@@ -76,6 +101,7 @@ export class EndpointPool {
     this.recoveryIntervalMs = Math.max(0, options.recoveryIntervalMs ?? DEFAULT_RECOVERY_INTERVAL_MS);
     this.registryRef = options.registryRef;
     this.registryType = options.registryType ?? "horizon";
+    this.onFailoverEvent = options.onFailoverEvent;
     for (const endpoint of this.endpoints) {
       this.states.set(endpoint, { endpoint, healthy: true, consecutiveFailures: 0 });
     }
@@ -106,6 +132,7 @@ export class EndpointPool {
     const normalized = normalizeEndpoint(endpoint);
     const current = this.states.get(normalized);
     if (!current) return;
+    const wasUnhealthy = !current.healthy;
     this.states.set(normalized, {
       ...current,
       healthy: true,
@@ -113,6 +140,16 @@ export class EndpointPool {
       lastCheckedAt: Date.now(),
       ...(latencyMs === undefined ? {} : { latencyMs }),
     });
+    if (wasUnhealthy && this.onFailoverEvent) {
+      const hook = this.onFailoverEvent;
+      const event: FailoverEvent = {
+        type: "recovery",
+        endpoint: normalized,
+        consecutiveFailures: 0,
+        timestamp: Date.now(),
+      };
+      try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
+    }
   }
 
   markFailure(endpoint: string): void {
@@ -120,6 +157,7 @@ export class EndpointPool {
     const current = this.states.get(normalized);
     if (!current) return;
     const failures = current.consecutiveFailures + 1;
+    const nowUnhealthy = failures >= this.failureThreshold;
     this.states.set(normalized, {
       ...current,
       healthy: failures < this.failureThreshold,
@@ -127,6 +165,16 @@ export class EndpointPool {
       lastFailureAt: Date.now(),
       lastCheckedAt: Date.now(),
     });
+    if (nowUnhealthy && this.onFailoverEvent) {
+      const hook = this.onFailoverEvent;
+      const event: FailoverEvent = {
+        type: "failover",
+        endpoint: normalized,
+        consecutiveFailures: failures,
+        timestamp: Date.now(),
+      };
+      try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
+    }
   }
 
   getHealth(): EndpointHealth[] {
@@ -236,8 +284,22 @@ function rewriteEndpoint(input: RequestInfo | URL, endpoint: string, original: s
 export function createFailoverFetch(pool: EndpointPool, fetcher: typeof globalThis.fetch = globalThis.fetch.bind(globalThis)): typeof globalThis.fetch {
   return async (input, init) => {
     let lastError: unknown;
+    let previousEndpoint: string | undefined;
     for (let attempt = 0; attempt < pool.endpoints.length; attempt += 1) {
       const endpoint = pool.current;
+      // On subsequent attempts we have switched to a different endpoint — fire the hook.
+      if (attempt > 0 && previousEndpoint !== undefined && pool.onFailoverEvent) {
+        const hook = pool.onFailoverEvent;
+        const event: FailoverEvent = {
+          type: "failover",
+          endpoint: previousEndpoint,
+          nextEndpoint: endpoint,
+          consecutiveFailures: pool.getHealth().find((h) => h.endpoint === previousEndpoint)?.consecutiveFailures ?? 0,
+          timestamp: Date.now(),
+        };
+        try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
+      }
+      previousEndpoint = endpoint;
       const started = Date.now();
       try {
         const response = await fetcher(rewriteEndpoint(input, endpoint, pool.primary), init);
