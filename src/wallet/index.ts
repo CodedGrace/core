@@ -796,3 +796,21 @@ export type {
   WalletAccountChangedEvent,
   WalletNetworkChangedEvent,
 } from "./eventEmitter";
+
+// ─── Wallet selection flow for unavailable adapters (#354) ───────────────────
+export {
+  buildWalletSelectionList,
+  selectWallet,
+  getWalletButtonAriaProps,
+  getWalletStatusAriaProps,
+} from "./walletSelection";
+export type {
+  WalletAvailabilityStatus,
+  WalletInstallHint,
+  WalletSelectionEntry,
+  WalletSelectionResult,
+  WalletSelectionAvailableResult,
+  WalletSelectionUnavailableResult,
+  WalletButtonAriaProps,
+  WalletStatusAriaProps,
+} from "./walletSelection";
