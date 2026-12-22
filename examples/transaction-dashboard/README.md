@@ -62,3 +62,51 @@ const stop = startLiveUpdates(async () => fetchRecentTransactions());
 ```bash
 npm run test -- examples/transaction-dashboard/responsive-layout.test.ts
 ```
+
+## Offline and queued transaction states
+
+`offline-queue.example.tsx` demonstrates the full lifecycle of a transaction
+when connectivity is intermittent, using a dedicated `OfflineTxState` type with
+six distinct phases:
+
+| State | Meaning |
+|---|---|
+| `prepared` | Envelope built; not yet signed |
+| `signed` | Signed locally; awaiting connectivity |
+| `queued` | Held in the local queue; **not yet sent to the network** |
+| `submitted` | Sent to Horizon/RPC; awaiting ledger confirmation |
+| `confirmed` | Included in a closed ledger — payment complete |
+| `failed` | Rejected or timed out — did not go through |
+
+The example exports two pure helper functions that callers should use to gate
+re-submission and UI actions:
+
+- **`isDuplicateSubmissionRisk(state)`** — returns `true` for `"queued"` and
+  `"submitted"` (the transaction is already in-flight; resubmitting risks a
+  duplicate operation).
+- **`isTerminalState(state)`** — returns `true` for `"confirmed"` and
+  `"failed"` (no further automatic retries should occur).
+
+The `OfflineTransactionStatus` React component renders accessible live-region
+announcements (`role="status"` with `aria-live="polite"`) and surfaces errors
+in a `role="alert"` region, so screen readers announce state changes without
+requiring focus. The container's `data-state` attribute lets callers gate
+submission buttons without additional state management:
+
+```tsx
+import {
+  OfflineTransactionStatus,
+  isDuplicateSubmissionRisk,
+} from "./offline-queue.example";
+
+function PaymentButton({ state, txId }) {
+  return (
+    <>
+      <OfflineTransactionStatus state={state} txId={txId} />
+      <button disabled={isDuplicateSubmissionRisk(state)}>
+        Submit
+      </button>
+    </>
+  );
+}
+```
