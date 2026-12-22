@@ -128,13 +128,16 @@ jobs:
             npm-${{ runner.os }}-
 
       - name: Install dependencies
-        run: yarn install --immutable
+        run: corepack yarn install --immutable
 
       - name: Build
-        run: yarn build
+        run: corepack yarn build
+
+      - name: Install and load the packed SDK in isolation
+        run: bash .github/check-consumer.sh
 
       - name: Check bundle size
-        run: yarn size:check --if-present
+        run: corepack yarn size:check
 
   vite-example:
     name: Vite Example Build
