@@ -33,3 +33,14 @@ export {
   DEFAULT_MAINNET_SAFETY_THRESHOLD_XLM,
   MAINNET_NETWORK_PASSPHRASE,
 } from "./mainnetSafety";
+
+export {
+  groupRpcErrors,
+  classifyRpcError,
+} from "./rpcErrorGroup";
+export type {
+  RpcErrorCategory,
+  RpcErrorCategoryMeta,
+  RpcErrorGroup,
+  RpcErrorGroupResult,
+} from "./rpcErrorGroup";
