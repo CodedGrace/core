@@ -597,3 +597,12 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Multi-endpoint simulation comparison (#377) ──────────────────────────────
+export { compareSimulationEndpoints } from "./simulationComparison";
+export type {
+  SimulationEndpoint,
+  EndpointSimulationResult,
+  SimulationMismatch,
+  SimulationComparisonReport,
+} from "./simulationComparison";
