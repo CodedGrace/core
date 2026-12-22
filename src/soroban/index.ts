@@ -597,3 +597,14 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Contract upgrade preflight checks (#357) ─────────────────────────────────
+export { runUpgradePreflight } from "./upgradePreflight";
+export type {
+  UpgradePreflightOptions,
+  UpgradePreflightResult,
+  UpgradePreflightIdentity,
+  UpgradePreflightVersionCheck,
+  UpgradePreflightCompatibilityCheck,
+  VersionCheckStatus,
+} from "./upgradePreflight";
