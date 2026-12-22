@@ -597,3 +597,11 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Strict XDR argument validation (#372) ────────────────────────────────────
+export { validateArgsStrict, encodeContractArgsStrict } from "./strictArgDecoding";
+export type {
+  StrictArgIssue,
+  StrictArgValidationResult,
+  StrictArgOptions,
+} from "./strictArgDecoding";
