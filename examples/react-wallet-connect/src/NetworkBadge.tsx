@@ -63,6 +63,8 @@ export interface NetworkBadgeProps {
  * Renders the network name and a testnet/mainnet distinction label.
  * Mainnet is styled with an amber warning so it is immediately recognisable.
  *
+ * @see WalletNetworkMismatchWarning for handling mismatches between wallet and client networks.
+ *
  * @example
  * <NetworkBadge network="testnet" />
  * <NetworkBadge network="mainnet" />
