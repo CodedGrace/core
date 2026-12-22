@@ -283,6 +283,10 @@ export {
   NETWORK_DEFAULTS,
   ConnectionPool,
   createConnectionPool,
+  EndpointPool,
+  configureEndpointFailover,
+  getEndpointPool,
+  resetEndpointPools,
 } from "./network";
 export type {
   AdaptiveRateLimiterOptions,
@@ -315,7 +319,7 @@ export type {
   ConnectionPoolConfig,
   ConnectionPoolStats,
 } from "./network";
-export { setConnectionPool, getConnectionPool } from "./shared/serverFactory";
+export { setConnectionPool, getConnectionPool, resetServerFactory } from "./shared/serverFactory";
 
 // ─── Circuit breaker (#186) ────────────────────────────────────────────────────
 export {
@@ -992,6 +996,13 @@ export {
   FACTORY_ERROR_CODES,
   ROUTER_ERROR_CODES,
 } from "./soroban/contractErrors";
+export {
+  MockHostError,
+  SANITIZED_KNOWN_ERROR_FIXTURES,
+  SANITIZED_UNKNOWN_ERROR_FIXTURES,
+  SANITIZED_PARTIAL_ERROR_FIXTURES,
+  SANITIZED_MALFORMED_ERROR_FIXTURES,
+} from "./soroban/contractErrorFixtures";
 export type {
   ContractErrorInfo,
   ContractErrorMap,
@@ -1068,6 +1079,11 @@ export type {
 } from "./soroban/storageMigration";
 export { buildContractDeploy } from "./soroban/deployContract";
 export {
+  validateContractWasm,
+  MAX_WASM_SIZE,
+} from "./soroban/validateContractWasm";
+export type { ValidatedContractWasm } from "./soroban/validateContractWasm";
+export {
   validateDeployConfig,
   collectDeployConfigIssues,
   formatDeployConfigIssues,
@@ -1104,6 +1120,21 @@ export type {
   ExtractResourceUsageOptions,
   ResourceUsageValidationResult,
 } from "./soroban/simulateTransaction";
+export {
+  summarizeSimulationDiagnostics,
+  SIMULATION_RESOURCE_FIELDS,
+  SIMULATION_FEE_FIELDS,
+  SIMULATION_DIAGNOSTIC_FIELDS,
+} from "./soroban/simulationDiagnostics";
+export type {
+  SimulationDiagnostics,
+  SimulationResourceDiagnostics,
+  SimulationFeeDiagnostics,
+  SimulationDiagnosticsCompleteness,
+  SimulationDiagnosticField,
+  SimulationResourceField,
+  SimulationFeeField,
+} from "./soroban/simulationDiagnostics";
 export { getNftMetadata, clearNftMetadataCache } from "./soroban/nftMetadata";
 export type { NftMetadata, NftMetadataOptions } from "./soroban/nftMetadata";
 export {
@@ -1323,6 +1354,12 @@ export {
   isOk,
   ok,
   toSorokitResult,
+  isInvalidInputError,
+  isWalletRejectionError,
+  isNetworkFailureError,
+  isSimulationFailureError,
+  isLedgerExecutionError,
+  classifyErrorDomain,
 } from "./shared/response";
 export type {
   RecoveryAttempt,
@@ -1331,6 +1368,7 @@ export type {
   SorokitErrorContext,
   SorokitErrorOptions,
   SorokitResult,
+  SorokitErrorDomain,
 } from "./shared/response";
 export {
   AssetMappingRegistry,
@@ -1728,6 +1766,7 @@ export type {
 export {
   checkSdkHealth,
   runDiagnostics,
+  exportSafeDiagnostics,
   checkHorizonConnectivity,
   checkSorobanRpcConnectivity,
   checkWalletAdapterStatus,
@@ -1743,6 +1782,7 @@ export type {
   DiagnosticCheckResult,
   SdkHealthReport,
   DiagnosticsReport,
+  SafeDiagnosticsExport,
   SdkHealthOptions,
   EndpointCheckOptions,
 } from "./shared/diagnostics";
@@ -1915,6 +1955,15 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./soroban/upgradeDetection";
+export {
+  checkNetworkCapabilities,
+  preflightDeploymentCapabilities,
+  MIN_SOROBAN_PROTOCOL_VERSION,
+} from "./soroban/networkCapabilities";
+export type {
+  NetworkCapabilities,
+  NetworkCapabilityCheckOptions,
+} from "./soroban/networkCapabilities";
 
 // ─── Account health score and risk assessment (#590) ──────────────────────────
 export {
@@ -2008,6 +2057,7 @@ export type {
 // ─── Entry point ──────────────────────────────────────────────────────────────
 export {
   initTelemetry,
+  disableTelemetry,
   getTelemetryManager,
   getTelemetryData,
   isTelemetryInitialized,
@@ -2028,13 +2078,19 @@ export {
   validateTelemetryConfig,
   resolveOpenTelemetryConfig,
   DatadogHttpTelemetryExporter,
+  traceContractCall,
+  createOtelApiExporter,
+  createOtelApiExporterFromProviders,
+  OtelApiTelemetryExporter,
 } from "./performance/telemetry";
 export type {
   TelemetryConfig,
   TelemetryData,
   TelemetryExporterType,
   TelemetrySpan,
+  OtelApiExporterOptions,
 } from "./performance/telemetry";
+export type { TelemetryExporter } from "./shared/openTelemetry";
 
 // ─── Smart Cache (#604) ──────────────────────────────────────────────────────
 export {
@@ -2187,3 +2243,7 @@ export type {
   WebSocketTransactionFeedOptions,
   WebSocketTransactionFeedHandle,
 } from "./transaction/transactionDashboard";
+
+// ─── Request Deduplication (#76) ─────────────────────────────────────────────
+export { createRequestDeduplicator } from "./network/requestDedup";
+export type { DedupConfig, RequestDeduplicator } from "./network/requestDedup";

@@ -50,6 +50,21 @@ export type {
   SimulateContractSafeOptions,
   SafeSimulationResult,
 } from "./simulateContractSafe";
+export {
+  summarizeSimulationDiagnostics,
+  SIMULATION_RESOURCE_FIELDS,
+  SIMULATION_FEE_FIELDS,
+  SIMULATION_DIAGNOSTIC_FIELDS,
+} from "./simulationDiagnostics";
+export type {
+  SimulationDiagnostics,
+  SimulationResourceDiagnostics,
+  SimulationFeeDiagnostics,
+  SimulationDiagnosticsCompleteness,
+  SimulationDiagnosticField,
+  SimulationResourceField,
+  SimulationFeeField,
+} from "./simulationDiagnostics";
 export { executeContract } from "./executeContract";
 export { invokeContract } from "./invokeContract";
 export type { InvokeContractOptions } from "./invokeContract";
@@ -65,6 +80,16 @@ export {
   queryContractEvents,
   streamContractEvents,
   DEFAULT_RECOVERY_WINDOW_MS,
+} from "./subscribeContractEvents";
+// Re-export the event, filter, and subscription-option types so consumers
+// importing the `sorokit-core/soroban` subpath can type their callbacks and
+// options the same way they can from the root barrel (#82). The root entry
+// already re-exported these; the subpath is now consistent with it.
+export type {
+  ContractEvent,
+  ContractEventFilter,
+  EventFilterPredicate,
+  ContractEventSubscriptionOptions,
 } from "./subscribeContractEvents";
 export { streamContractEventsRealTime } from "./streamContractEventsRealTime";
 export {
@@ -122,16 +147,28 @@ export type {
 } from "./contractMetadataCompatibility";
 export {
   decodeContractError,
+  decodeNestedContractFailure,
+  formatNestedContractFailure,
   DEFAULT_CONTRACT_ERROR_MAP,
   FACTORY_CONTRACT_ERRORS,
   ROUTER_CONTRACT_ERRORS,
   FACTORY_ERROR_CODES,
   ROUTER_ERROR_CODES,
 } from "./contractErrors";
+export {
+  MockHostError,
+  SANITIZED_KNOWN_ERROR_FIXTURES,
+  SANITIZED_UNKNOWN_ERROR_FIXTURES,
+  SANITIZED_PARTIAL_ERROR_FIXTURES,
+  SANITIZED_MALFORMED_ERROR_FIXTURES,
+} from "./contractErrorFixtures";
 export type {
   ContractErrorInfo,
   ContractErrorMap,
+  ContractErrorDecodeOptions,
   DecodedContractError,
+  NestedContractFailureNode,
+  NestedContractFailureTree,
 } from "./contractErrors";
 export { ContractInteractionBuilder, createContractInteractionBuilder } from "./contractInteractionBuilder";
 export type {
@@ -144,12 +181,24 @@ export type {
   BuilderStateUnsubscribe,
 } from "./contractInteractionBuilder";
 export { validateContractAbi } from "./validateContractAbi";
+
+// ─── Simulation failure display (#137) ────────────────────────────────────────
+export { buildSimulationFailureDisplay } from "./simulationErrorDisplay";
+export type {
+  SimulationFailureDisplay,
+  SimulationFailureArg,
+} from "./simulationErrorDisplay";
 export { SorobanSimulator } from "./simulator";
 export type {
   SimulatedMethodResult,
   SorobanSimulatorOptions,
 } from "./simulator";
 export { buildContractDeploy } from "./deployContract";
+export {
+  validateContractWasm,
+  MAX_WASM_SIZE,
+} from "./validateContractWasm";
+export type { ValidatedContractWasm } from "./validateContractWasm";
 export {
   validateDeployConfig,
   collectDeployConfigIssues,
@@ -174,9 +223,11 @@ export {
   compareSnapshots,
   listSnapshots,
   clearSnapshots,
+  MAX_SNAPSHOT_STATE_BYTES,
+  SnapshotSizeError,
 } from "./contractSnapshot";
 export { calculateStorageRent, renewContractStorage } from "./storageExpiration";
-export type { ContractSnapshot, SnapshotDiff } from "./contractSnapshot";
+export type { ContractSnapshot, SnapshotDiff, SnapshotRedactOptions } from "./contractSnapshot";
 export { analyzeCallOptimization } from "./callOptimization";
 export type {
   CallOptimizationReport,
@@ -514,6 +565,7 @@ function parseInteger(value: unknown): bigint | undefined {
   return undefined;
 }
 
+export { BATCH_INVOCATION_LIMIT } from "./types";
 export { analyzeContractStorage } from "./storageAnalysis";
 export type {
   ContractStorageEntry,
@@ -597,3 +649,16 @@ export type {
   UpgradeEvent,
   ContractUpgradeDetectionOptions,
 } from "./upgradeDetection";
+
+// ─── Contract spec compatibility (#40) ────────────────────────────────────────
+export {
+  compareContractSpecs,
+  validateContractSpec,
+} from "./contractSpecCompatibility";
+export type {
+  ContractSpec,
+  ContractSpecFunction,
+  SpecCompatibilityReport,
+  SpecCompatibilityChange,
+  SpecCompatibilityStatus,
+} from "./contractSpecCompatibility";
