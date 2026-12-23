@@ -80,3 +80,36 @@ if (rentResult.status === "ok") {
 - **Race window.** Between reading TTL and completing a renewal transaction, the entry
   may expire. Set `thresholdLedgers` conservatively (at least 2–3× the expected
   submission latency in ledgers).
+
+## Wall-clock TTL projection
+
+Ledger TTL values measure progression in ledger sequence numbers, not wall-clock time.
+`projectTtlExpiry` converts remaining ledgers to an approximate wall-clock expiry using
+an explicit close-time assumption. The assumption defaults to 5 seconds per ledger
+(Stellar's target), but networks vary — always state which assumption you used.
+
+```ts
+import { projectTtlExpiry } from "sorokit-core";
+
+const result = projectTtlExpiry(
+  {
+    liveUntilLedgerSeq: entry.liveUntilLedgerSeq,
+    latestLedger: response.latestLedger,
+    ledgerCloseTimeSeconds: 5, // Testnet/Mainnet target; adjust for your network
+  },
+);
+
+if (result.status === "error") {
+  // TTL missing or invalid inputs — handle before proceeding
+  console.error(result.error.message);
+} else {
+  const { projectedExpiryDate, remainingLedgers, assumptions, warning } = result.data;
+  if (warning) console.warn(warning); // ledger data may be stale
+  console.log(`Expires ~${projectedExpiryDate} (±network variance)`);
+  console.log(`Based on: ${assumptions.note}`);
+}
+```
+
+> **Note:** `projectedExpiryDate` is an approximation. Ledger close times vary by
+> network conditions. Do not rely on this value for contract authorization decisions;
+> use it for display and renewal scheduling only.
