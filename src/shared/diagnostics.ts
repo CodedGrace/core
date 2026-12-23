@@ -37,6 +37,12 @@ export type DiagnosticHealthStatus =
   | "unavailable"
   | "skipped";
 
+/** Transport or upstream category for a failed endpoint check. */
+export type DiagnosticFailureCategory =
+  | "connection"
+  | "tls"
+  | "upstream-rpc";
+
 /** Identifier for each built-in check. */
 export type DiagnosticCheckId =
   | "horizon"
@@ -63,6 +69,10 @@ export interface DiagnosticCheckResult {
   issues: string[];
   /** Actionable steps to resolve the issues, where one can be given. */
   recommendations: string[];
+  /** Failure category when the endpoint check could identify one. */
+  failureCategory?: DiagnosticFailureCategory;
+  /** Original failure cause, when a transport request rejected. */
+  cause?: unknown;
 }
 
 /** Lightweight overall SDK health report. */
@@ -160,6 +170,30 @@ interface PingOutcome {
   httpStatus?: number;
   error?: string;
   timedOut: boolean;
+  failureCategory?: DiagnosticFailureCategory;
+  cause?: unknown;
+}
+
+function classifyTransportFailure(cause: unknown): DiagnosticFailureCategory {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  const normalized = detail.toLowerCase();
+  if (
+    normalized.includes("tls") ||
+    normalized.includes("ssl") ||
+    normalized.includes("certificate") ||
+    normalized.includes("cert_") ||
+    normalized.includes("err_tls")
+  ) {
+    return "tls";
+  }
+  return "connection";
+}
+
+function sanitizeDiagnosticError(detail: string): string {
+  return detail.replace(
+    /authorization\s*[:=]\s*(?:bearer\s+)?[^\s;,]+/gi,
+    "authorization=[REDACTED]",
+  );
 }
 
 /**
@@ -203,8 +237,12 @@ async function ping(
       error: timedOut
         ? `Request timed out after ${timeoutMs}ms`
         : cause instanceof Error
-          ? cause.message
-          : String(cause),
+          ? sanitizeDiagnosticError(cause.message)
+          : sanitizeDiagnosticError(String(cause)),
+      ...(timedOut ? {} : {
+        failureCategory: classifyTransportFailure(cause),
+        cause,
+      }),
     };
   } finally {
     clearTimeout(timeoutId);
@@ -268,6 +306,10 @@ function endpointResult(
       latencyMs: outcome.latencyMs,
       issues,
       recommendations,
+      ...(outcome.failureCategory
+        ? { failureCategory: outcome.failureCategory }
+        : { failureCategory: "upstream-rpc" }),
+      ...(outcome.cause !== undefined ? { cause: outcome.cause } : {}),
     };
   }
 
