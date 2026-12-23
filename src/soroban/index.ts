@@ -65,6 +65,11 @@ export type {
   SimulationResourceField,
   SimulationFeeField,
 } from "./simulationDiagnostics";
+export { classifySimulationFailure, diagnoseSimulationResult } from "./simulationAuthDiagnostics";
+export type {
+  SimulationFailureKind,
+  SimulationAuthDiagnostic,
+} from "./simulationAuthDiagnostics";
 export { executeContract } from "./executeContract";
 export { invokeContract } from "./invokeContract";
 export type { InvokeContractOptions } from "./invokeContract";
@@ -227,6 +232,8 @@ export {
   SnapshotSizeError,
 } from "./contractSnapshot";
 export { calculateStorageRent, renewContractStorage } from "./storageExpiration";
+export { projectTtlExpiry, projectTtlFromMissing, TTL_PROJECTION_ASSUMPTIONS } from "./ttlProjection";
+export type { TtlProjectionInput, TtlProjectionResult, ProjectTtlOptions } from "./ttlProjection";
 export type { ContractSnapshot, SnapshotDiff, SnapshotRedactOptions } from "./contractSnapshot";
 export { analyzeCallOptimization } from "./callOptimization";
 export type {
@@ -662,3 +669,30 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+// ─── Contract client interface generator (#358) ───────────────────────────────
+export { generateClientInterface, mapSpecTypeTsType } from "./contractClientGenerator";
+export type {
+  GeneratedClientInterface,
+  GeneratedFunction,
+  GeneratedParam,
+  SpecFunctionInput,
+  GenerateClientInterfaceOptions,
+} from "./contractClientGenerator";
+
+// ─── Auth entry inspection (#38) ─────────────────────────────────────────────
+export { inspectAuthEntry, diagnoseAuthorizationFailure } from "./authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+} from "./authEntryInspector";
+
+// ─── Invocation tree authorization diagnostics (#359) ─────────────────────────
+export { buildInvocationTreeDiagnostic, formatInvocationTreeDiagnostic } from "./invocationTreeDiagnostics";
+export type {
+  InvocationTreeNode,
+  InvocationTreeDiagnostic,
+  InvocationNodeRelationship,
+  InvocationAuthStatus,
+} from "./invocationTreeDiagnostics";
