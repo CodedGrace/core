@@ -66,3 +66,76 @@ if (deployTx.status === "error") {
   }
 }
 ```
+
+---
+
+## Capability caching (#366)
+
+Calling `checkNetworkCapabilities` on every operation is wasteful.
+`NetworkCapabilityCache` caches results keyed by both the RPC URL and the
+expected network passphrase so switching endpoints or networks always produces
+a fresh check while repeated calls to the same endpoint are served from memory.
+
+```ts
+import { NetworkCapabilityCache } from "sorokit-core";
+
+const cache = new NetworkCapabilityCache({ ttlMs: 300_000 }); // 5-minute TTL
+
+// First call — hits the network
+const result = await cache.get({
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  expectedPassphrase: "Test SDF Network ; September 2015",
+});
+
+// Second call — served from cache (same endpoint)
+const cached = await cache.get({
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  expectedPassphrase: "Test SDF Network ; September 2015",
+});
+
+// Different endpoint — triggers a fresh check; testnet entry is unaffected
+const mainnet = await cache.get({
+  rpcUrl: "https://soroban-mainnet.stellar.org",
+  expectedPassphrase: "Public Global Stellar Network ; September 2015",
+});
+```
+
+### Cache key scope
+
+The cache key includes:
+
+| Component | Why |
+|---|---|
+| RPC URL (normalised) | Distinguishes different provider endpoints |
+| Expected passphrase (normalised) | Distinguishes testnet vs. mainnet on the same host |
+
+### Manual invalidation
+
+```ts
+// Invalidate a single entry (e.g. after detecting an endpoint rotation)
+cache.invalidate(rpcUrl, passphrase);
+
+// Invalidate all entries under a provider domain
+cache.invalidateByUrlPrefix("https://rpc.example.com");
+
+// Invalidate everything
+cache.invalidateAll();
+```
+
+### Shared instance
+
+A module-level shared cache is available for applications with a single RPC
+configuration. Applications managing multiple independent clients should
+construct separate instances.
+
+```ts
+import { sharedNetworkCapabilityCache } from "sorokit-core";
+
+const result = await sharedNetworkCapabilityCache.get({ rpcUrl });
+```
+
+### Configuration
+
+| Option | Default | Description |
+|---|---|---|
+| `ttlMs` | `300000` (5 min) | Maximum age of a cached entry before re-fetch |

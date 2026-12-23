@@ -662,3 +662,13 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+// ─── Network capability cache (#366) ──────────────────────────────────────────
+export {
+  NetworkCapabilityCache,
+  buildCapabilityCacheKey,
+  sharedNetworkCapabilityCache,
+} from "./networkCapabilityCache";
+export type {
+  NetworkCapabilityCacheOptions,
+} from "./networkCapabilityCache";
