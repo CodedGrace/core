@@ -662,3 +662,14 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+export {
+  buildInvocationTreeDiagnostic,
+  formatInvocationTreeDiagnostic,
+} from "./invocationTreeDiagnostics";
+export type {
+  InvocationTreeNode,
+  InvocationTreeDiagnostic,
+  InvocationNodeRelationship,
+  InvocationAuthStatus,
+} from "./invocationTreeDiagnostics";
