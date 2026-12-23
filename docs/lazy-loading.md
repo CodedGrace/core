@@ -31,8 +31,8 @@ the package root.
 
 | Function | Description |
 |---|---|
-| `loadModule(name)` | Dynamically imports the module once. Returns `SorokitResult<Module>`; never throws. Unknown names → `VALIDATION`; a failed import (e.g. a chunk that failed to download) → `INTERNAL`, with the original error as `cause`. |
-| `preloadModules(names = LAZY_MODULES)` | Loads several modules in parallel, for example during idle time. |
+| `loadModule(name, options?)` | Dynamically imports the module once. Returns `SorokitResult<Module>`; never throws. Unknown names → `VALIDATION`; a failed import (e.g. a chunk that failed to download) → `INTERNAL`, with the original error as `cause`; a load cancelled via `options.signal` → `OPERATION_ABORTED` (#282). |
+| `preloadModules(names = LAZY_MODULES, options?)` | Loads several modules in parallel, for example during idle time. Accepts the same `signal` option as `loadModule`. |
 | `isModuleLoaded(name)` | `true` once the module has finished loading. |
 | `getLoadedModules()` | Loaded module names, in load order. |
 | `loadSoroban()`, `loadIntegration()`, `loadKeyManagement()`, `loadGovernance()` | Typed shortcuts that resolve to the module itself (and reject on failure). |
@@ -44,12 +44,33 @@ if (soroban.status === "ok") {
 }
 ```
 
+### Cancelling a pending load (#282)
+
+Lazy loading spends its time waiting on a chunk download, not on a Horizon/RPC
+fetch, so the abortable-read signals do not reach it. `loadModule` and
+`preloadModules` accept their own `AbortSignal`:
+
+```ts
+const ac = new AbortController();
+// user navigates away before the heavy module finished downloading
+ac.abort();
+
+const soroban = await loadModule("soroban", { signal: ac.signal });
+if (soroban.status === "error" && soroban.error.code === "OPERATION_ABORTED") {
+  // caller aborted — nothing was recorded as loaded or failed; calling
+  // loadModule("soroban") again retries normally
+}
+```
+
 ### Guarantees
 
 - Each module is imported at most once. Concurrent `loadModule` calls for the same name
   share one in-flight import.
 - A failed import is not cached, so calling again retries it.
 - Tracking (`isModuleLoaded`, `getLoadedModules`) only reports modules that loaded successfully.
+- Aborting via `options.signal` returns `OPERATION_ABORTED` and cancels only the waiting
+  caller — the shared import keeps running for anyone still waiting on it, and retrying
+  works normally (#282).
 
 Automatic, implicit loading (for example, loading `soroban` when a contract method is first
 used) is intentionally out of scope. The application decides when to load.

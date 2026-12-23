@@ -28,7 +28,9 @@
  * - each module is imported at most once; concurrent `loadModule` calls for
  *   the same name share one in-flight import;
  * - a failed import is not cached, so a later call retries it;
- * - `loadModule` never throws — failures come back as `SorokitResult` errors.
+ * - `loadModule` never throws — failures come back as `SorokitResult` errors;
+ * - `options.signal` cancels a pending load as `OPERATION_ABORTED` without
+ *   poisoning the shared import (#282).
  *
  * Automatic (implicit) loading is out of scope; callers decide when to load.
  */
@@ -64,6 +66,11 @@ import type { DerivedStellarKey, RotateSecretKeyOptions } from "../shared/keyMan
 import type { Transaction } from "@stellar/stellar-sdk";
 import { SorokitErrorCode, err, ok } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
+import {
+  callerAbortResult,
+  isCallerAbortError,
+  rejectOnAbort,
+} from "../shared/abort";
 
 // ─── Module registry ─────────────────────────────────────────────────────────
 
@@ -79,6 +86,19 @@ const MODULE_LOADERS = {
 
 export type LazyModuleName = keyof typeof MODULE_LOADERS;
 export type LazyModule<N extends LazyModuleName> = Awaited<ReturnType<(typeof MODULE_LOADERS)[N]>>;
+
+/**
+ * Options accepted by `loadModule` / `preloadModules` (#282).
+ *
+ * `signal` cancels a load that has not finished yet: a signal that is already
+ * aborted returns `OPERATION_ABORTED` before the import starts, and aborting
+ * while the chunk download is pending returns the same code without recording
+ * the load as failed — a later `loadModule` call retries normally.
+ */
+export interface LazyLoadOptions {
+  /** Optional `AbortSignal` to cancel a pending module load. */
+  signal?: AbortSignal;
+}
 
 /** Every module name `loadModule` accepts. */
 export const LAZY_MODULES = Object.freeze(Object.keys(MODULE_LOADERS) as LazyModuleName[]);
@@ -114,19 +134,36 @@ function importModule<N extends LazyModuleName>(name: N): Promise<LazyModule<N>>
 
 /**
  * Load a module by name. Resolves to `ok(module)`; an unknown name gives
- * `VALIDATION`, and an import failure (e.g. a chunk that failed to download)
- * gives `INTERNAL` with the original error as `cause`.
+ * `VALIDATION`, an import failure (e.g. a chunk that failed to download)
+ * gives `INTERNAL` with the original error as `cause`, and a load cancelled
+ * through `options.signal` gives `OPERATION_ABORTED` (#282). An aborted load
+ * is not cached as a failure — retrying loads the same module.
  */
-export async function loadModule<N extends LazyModuleName>(name: N): Promise<SorokitResult<LazyModule<N>>> {
+export async function loadModule<N extends LazyModuleName>(
+  name: N,
+  options?: LazyLoadOptions,
+): Promise<SorokitResult<LazyModule<N>>> {
   if (!isLazyModuleName(name)) {
     return err(
       SorokitErrorCode.VALIDATION,
       `Unknown lazy module "${String(name)}"; expected one of ${LAZY_MODULES.join(", ")}`,
     );
   }
+  if (options?.signal?.aborted) {
+    return callerAbortResult<LazyModule<N>>(`lazy module "${name}" load`, options.signal);
+  }
   try {
-    return ok(await importModule(name));
+    return ok(
+      await rejectOnAbort(
+        importModule(name),
+        options?.signal,
+        `lazy module "${name}" load`,
+      ),
+    );
   } catch (error) {
+    if (isCallerAbortError(error)) {
+      return callerAbortResult<LazyModule<N>>(`lazy module "${name}" load`, options?.signal);
+    }
     const message = error instanceof Error ? error.message : String(error);
     return err(SorokitErrorCode.INTERNAL, `Failed to load module "${name}": ${message}`, error);
   }
@@ -135,8 +172,9 @@ export async function loadModule<N extends LazyModuleName>(name: N): Promise<Sor
 /** Load several modules in parallel; fails on the first module that fails. */
 export async function preloadModules(
   names: readonly LazyModuleName[] = LAZY_MODULES,
+  options?: LazyLoadOptions,
 ): Promise<SorokitResult<LazyModuleName[]>> {
-  const results = await Promise.all(names.map((name) => loadModule(name)));
+  const results = await Promise.all(names.map((name) => loadModule(name, options)));
   const failed = results.find((r) => r.status === "error");
   if (failed && failed.status === "error") return failed;
   return ok([...names]);

@@ -229,6 +229,7 @@ import {
   type OperationType,
 } from "../shared/config";
 import { runWithTimeout, isOperationTimeoutError } from "../shared/timeout";
+import { callerAbortResult } from "../shared/abort";
 import type { NetworkType } from "../network/config";
 import { checkNetworkHealth } from "../network";
 import { createRequestDeduplicator } from "../network/requestDedup";
@@ -617,7 +618,8 @@ export interface SorokitClient {
   healthCheck(): Promise<SorokitResult<HealthCheckReport>>;
 
   readonly wallet: {
-    /** Connect and return WalletState */
+    /** Connect and return WalletState. Accepts `WalletConnectOptions`,
+     *  including `signal` to cancel a pending connection (#282). */
     connect(
       adapter: WalletAdapter,
       optionsOrTimeoutMs?:
@@ -1829,6 +1831,20 @@ export function createSorokitClient(
             ? { timeoutMs: optionsOrTimeoutMs }
             : optionsOrTimeoutMs;
         const timeoutMs = connectOpts?.timeoutMs;
+
+        // Caller-aborted connections (#282) never fall back to a cached or
+        // persisted wallet state: an aborted request must stay an error, not
+        // a success-shaped shortcut, and no adapter prompt may be opened.
+        if (connectOpts?.signal?.aborted) {
+          return Promise.resolve(
+            applyTx(
+              callerAbortResult<WalletState>(
+                `${adapter.walletType} connection`,
+                connectOpts.signal,
+              ),
+            ),
+          );
+        }
 
         const action = () => {
           // Try cache-based recovery first

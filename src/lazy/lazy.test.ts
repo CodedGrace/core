@@ -21,6 +21,7 @@ import {
 } from "./index";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { SorokitErrorCode } from "../shared/response";
 
 // #682 — on-demand module loading.
 
@@ -145,5 +146,82 @@ describe("wrapper functions (moved unchanged from src/lazy.ts)", () => {
     );
     expect(derived.status).toBe("ok");
     await expect(clearFederationAddressCache()).resolves.toBeUndefined();
+  });
+});
+
+describe("loadModule abort support (#282)", () => {
+  it("returns OPERATION_ABORTED before starting the import when the signal is already fired", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await loadModule("governance", {
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.OPERATION_ABORTED);
+      expect(result.error.message).toContain("aborted by the caller");
+    }
+    expect(isModuleLoaded("governance")).toBe(false);
+
+    // The aborted call did not record a failure: retrying loads normally.
+    const retried = await loadModule("governance");
+    expect(retried.status).toBe("ok");
+    expect(isModuleLoaded("governance")).toBe(true);
+  });
+
+  it("aborts a pending load without poisoning the shared import", async () => {
+    const controller = new AbortController();
+    const addListener = vi.spyOn(controller.signal, "addEventListener");
+    const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+
+    const loading = loadModule("privacy", { signal: controller.signal });
+    controller.abort(); // fires before the dynamic import can settle
+    const result = await loading;
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.OPERATION_ABORTED);
+      expect(result.error.code).not.toBe(SorokitErrorCode.INTERNAL);
+    }
+
+    const registered = addListener.mock.calls[0]?.[1] as (
+      event: Event
+    ) => void;
+    expect(removeListener).toHaveBeenCalledWith("abort", registered);
+
+    const retry = await loadModule("privacy");
+    expect(retry.status).toBe("ok");
+  });
+
+  it("reports an aborted preload as OPERATION_ABORTED", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await preloadModules(["governance", "keyManagement"], {
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.OPERATION_ABORTED);
+    }
+  });
+
+  it("completes normally with a signal attached", async () => {
+    const controller = new AbortController();
+    const addListener = vi.spyOn(controller.signal, "addEventListener");
+    const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+
+    const result = await loadModule("streaming", {
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe("ok");
+    const registered = addListener.mock.calls[0]?.[1] as (
+      event: Event
+    ) => void;
+    expect(removeListener).toHaveBeenCalledWith("abort", registered);
   });
 });

@@ -281,6 +281,14 @@ describe("classifyError()", () => {
     expect(category).toBe(SorokitErrorCategory.TIMEOUT);
   });
 
+  it("classifies caller aborts as TIMEOUT, distinct from OPERATION_TIMEOUT (#282)", () => {
+    expect(SorokitErrorCode.OPERATION_ABORTED).not.toBe(
+      SorokitErrorCode.OPERATION_TIMEOUT,
+    );
+    const category = classifyError(SorokitErrorCode.OPERATION_ABORTED);
+    expect(category).toBe(SorokitErrorCategory.TIMEOUT);
+  });
+
   it("classifies NETWORK_ERROR as NETWORK", () => {
     const category = classifyError(SorokitErrorCode.NETWORK_ERROR);
     expect(category).toBe(SorokitErrorCategory.NETWORK);
