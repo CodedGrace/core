@@ -1,0 +1,8 @@
+{
+  "contractId": "CABC1234567890ABCDEF",
+  "version": "2.0.0",
+  "functions": [
+    { "name": "transfer", "params": ["address", "i128"], "returns": "bool" },
+    { "name": "approve",  "params": ["address", "u128"], "returns": "void"  }
+  ]
+}

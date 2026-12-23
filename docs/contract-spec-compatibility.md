@@ -116,3 +116,47 @@ import type {
   SpecCompatibilityStatus,
 } from "sorokit-core/soroban";
 ```
+
+## CI drift detection
+
+Use the bundled script to compare spec files in CI without a live network
+connection. Commit a baseline spec JSON alongside your generated client, then
+fetch the candidate from the network before running the check.
+
+```yaml
+# .github/workflows/contract-spec-drift.yml (excerpt)
+- name: Check contract spec drift
+  run: node scripts/check-contract-spec-drift.mjs baseline-spec.json candidate-spec.json
+```
+
+The script exits `0` for identical or compatible specs and `1` for breaking
+changes. Pass `--json` to get a machine-readable report:
+
+```bash
+node scripts/check-contract-spec-drift.mjs baseline.json candidate.json --json
+# {
+#   "status": "incompatible",
+#   "breaking": ["Function 'transfer' parameter types changed from ..."],
+#   ...
+# }
+```
+
+### Fetching the candidate spec
+
+The check is offline-only. Fetch the candidate from the deployed contract
+before running it. For example using the Stellar CLI:
+
+```bash
+stellar contract info \
+  --id <CONTRACT_ID> \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --network-passphrase "Test SDF Network ; September 2015" \
+  --output json > candidate-spec.json
+
+node scripts/check-contract-spec-drift.mjs \
+  fixtures/contract-specs/baseline.json candidate-spec.json
+```
+
+The workflow in `.github/workflows/contract-spec-drift.yml` runs the library
+tests on every PR that touches spec files, ensuring the comparison logic
+itself stays correct.
