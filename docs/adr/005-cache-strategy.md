@@ -26,3 +26,35 @@ const metadata = await sorokit.getTokenMetadata(tokenId, {
 *   All data fetchers must incorporate a cache policy parameter.
 *   We must implement automatic cache invalidation based on ledger sequence numbers (e.g., clearing L1 cache when a new ledger is detected).
 *   Immutable data is cached indefinitely but must have a manual bust mechanism if needed.
+
+## Contract read key composition
+
+Contract read cache keys include the network passphrase, contract identity,
+method, call arguments, and state revision. Callers that share a cache across
+networks must pass the network passphrase as the final context argument:
+
+```ts
+const key = createContractReadCacheKey(
+  contractId,
+  "balance",
+  args,
+  revision,
+  networkConfig.networkPassphrase,
+);
+
+cache.set(key, result);
+
+// Invalidate only the matching network and contract call.
+invalidateContractReadCache(
+  cache,
+  contractId,
+  "balance",
+  args,
+  revision,
+  networkConfig.networkPassphrase,
+);
+```
+
+The network context prevents equivalent calls on testnet and mainnet from
+colliding. Invalidating one network partition leaves the other network's entry
+untouched.

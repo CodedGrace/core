@@ -186,6 +186,39 @@ describe("invalidateContractState", () => {
     invalidateContractReadCache(cache, contractId, "balance", [], 0, "testnet");
     expect(cache.get(key)).toBeUndefined();
   });
+
+  it("invalidates only the requested network partition", () => {
+    const cache = createInMemoryCache();
+    const contractId = randomContractId();
+    const testnetKey = createContractReadCacheKey(
+      contractId,
+      "balance",
+      [],
+      0,
+      "testnet",
+    );
+    const mainnetKey = createContractReadCacheKey(
+      contractId,
+      "balance",
+      [],
+      0,
+      "mainnet",
+    );
+    cache.set(testnetKey, { result: "testnet" });
+    cache.set(mainnetKey, { result: "mainnet" });
+
+    invalidateContractReadCache(
+      cache,
+      contractId,
+      "balance",
+      [],
+      0,
+      "testnet",
+    );
+
+    expect(cache.get(testnetKey)).toBeUndefined();
+    expect(cache.get(mainnetKey)).toEqual({ result: "mainnet" });
+  });
 });
 
 // ─── readContract caching ──────────────────────────────────────────────────────
