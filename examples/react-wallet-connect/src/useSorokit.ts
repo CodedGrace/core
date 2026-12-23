@@ -7,15 +7,27 @@
  *
  * In your own app the SDK imports below become:
  *   import { createSorokitClient, FreighterAdapter, ... } from "sorokit-core";
+ *
+ * ## Confirmation summary (#105)
+ *
+ * `sendPayment` no longer goes straight to the wallet prompt. Instead it
+ * populates `pendingSummary` with the network, destination, operation
+ * description, asset, and fee estimate. The UI renders
+ * `TransactionConfirmationSummary` and waits for the user to click
+ * "Confirm & open wallet" before the hook calls `signTransaction`.
+ * If the user clicks Cancel the pending payment is discarded without opening
+ * the wallet extension.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { createSorokitClient } from "../../../src/client/createSorokitClient";
 import { FreighterAdapter } from "../../../src/wallet/adapters/freighter";
+import { walletErrorMessage } from "../../../src/wallet/rejectionMessaging";
 import type { SorokitClient } from "../../../src/client/createSorokitClient";
 import type { WalletState, SWKInstance } from "../../../src/wallet/types";
 import type { AssetBalance } from "../../../src/account/types";
 import type { NetworkType } from "../../../src/network/config";
+import type { TransactionSummary } from "./TransactionConfirmationSummary";
 
 export interface PaymentParams {
   destination: string;
@@ -36,10 +48,24 @@ export interface UseSorokitReturn {
   error: string | null;
   /** Last success message */
   status: string | null;
+  /**
+   * Non-null when a payment has been built and is awaiting user confirmation.
+   * Render `TransactionConfirmationSummary` with this value, then call
+   * `confirmPayment` or `cancelPayment`.
+   */
+  pendingSummary: TransactionSummary | null;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   refreshBalances: () => Promise<void>;
+  /**
+   * Build the transaction and produce a confirmation summary.
+   * The wallet is NOT opened until the user calls `confirmPayment`.
+   */
   sendPayment: (params: PaymentParams) => Promise<void>;
+  /** Sign and submit the pending transaction after the user confirms. */
+  confirmPayment: () => Promise<void>;
+  /** Discard the pending transaction without opening the wallet. */
+  cancelPayment: () => void;
 }
 
 export function useSorokit(
@@ -53,9 +79,12 @@ export function useSorokit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [pendingSummary, setPendingSummary] = useState<TransactionSummary | null>(null);
 
-  // Build the client once on mount. createSorokitClient is synchronous and
-  // cheap — it just validates config and resolves the network endpoints.
+  // Holds the signed XDR that is ready to submit once the user confirms.
+  const pendingXdrRef = useRef<string | null>(null);
+
+  // Build the client once on mount.
   useEffect(() => {
     const result = createSorokitClient({ network });
     if (result.status === "error") {
@@ -65,6 +94,59 @@ export function useSorokit(
     setClient(result.data);
   }, [network]);
 
+  // ── Reconnect-on-reload flow ────────────────────────────────────────────────
+  // On mount, attempt to restore a persisted session. If one exists, surface
+  // the consent prompt data via `pendingReconnect` so the UI can show it.
+  // The actual reconnect only happens when the user calls approveReconnect().
+  useEffect(() => {
+    let cancelled = false;
+
+    async function tryReconnect() {
+      const outcome = await reconnectWithConsent(
+        adapter,
+        (ctx) =>
+          new Promise<boolean>((resolve) => {
+            if (cancelled) {
+              resolve(false);
+              return;
+            }
+            // Surface the context to the UI and store the resolver so the
+            // approve/reject callbacks can resolve this promise.
+            setPendingReconnect(ctx);
+            setReconnectResolve(() => resolve);
+          }),
+      );
+
+      if (cancelled) return;
+
+      if (outcome.outcome === "connected") {
+        setWalletState(outcome.state);
+        setStatus("Session restored");
+        setPendingReconnect(null);
+        if (outcome.state.publicKey) {
+          const balResult = await (
+            await (async () => {
+              // client may not be initialised yet — wait a tick
+              return client;
+            })()
+          )?.account.getBalances(outcome.state.publicKey);
+          if (balResult?.status === "ok") setBalances(balResult.data);
+        }
+      } else if (outcome.outcome === "rejected") {
+        setPendingReconnect(null);
+        setStatus(null);
+      }
+      // "no_session" and "error" are silent — no banner needed.
+    }
+
+    tryReconnect().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Run only on mount (adapter is stable across renders).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adapter]);
+
   const connect = useCallback(async () => {
     if (!client) return;
     setLoading(true);
@@ -72,19 +154,25 @@ export function useSorokit(
 
     const result = await client.wallet.connect(adapter);
     if (result.status === "error") {
-      setError(result.error.message);
+      setError(walletErrorMessage(result.error));
     } else {
       setWalletState(result.data);
-      setStatus("Wallet connected");
+      setStatus(ui.walletConnectedStatus);
 
-      // Fetch balances right after connecting so the UI populates immediately.
+      // Persist the session so a reload can offer a reconnect prompt.
+      await saveSession({
+        publicKey: result.data.publicKey ?? "",
+        walletType: result.data.walletType ?? undefined,
+        network,
+      });
+
       if (result.data.publicKey) {
         const balResult = await client.account.getBalances(result.data.publicKey);
         if (balResult.status === "ok") setBalances(balResult.data);
       }
     }
     setLoading(false);
-  }, [client, adapter]);
+  }, [client, adapter, network]);
 
   const disconnect = useCallback(async () => {
     if (!client) return;
@@ -93,7 +181,7 @@ export function useSorokit(
     if (result.status === "ok") {
       setWalletState(null);
       setBalances([]);
-      setStatus("Wallet disconnected");
+      setStatus(ui.walletDisconnectedStatus);
     } else {
       setError(result.error.message);
     }
@@ -114,6 +202,10 @@ export function useSorokit(
     setLoading(false);
   }, [client, walletState]);
 
+  /**
+   * Build the transaction and populate `pendingSummary`.
+   * Does NOT open the wallet — waits for `confirmPayment`.
+   */
   const sendPayment = useCallback(
     async (params: PaymentParams) => {
       if (!client || !walletState?.publicKey) {
@@ -138,32 +230,87 @@ export function useSorokit(
         return;
       }
 
-      // 2. Prompt the wallet to sign
-      const signed = await client.wallet.signTransaction(adapter, {
-        transactionXdr: built.data,
-        networkPassphrase: client.networkConfig.networkPassphrase,
-      });
-      if (signed.status === "error") {
-        // WALLET_SIGN_REJECTED means the user clicked "Reject" — not a crash.
-        setError(signed.error.message);
-        setLoading(false);
-        return;
+      // 2. Attempt a fee estimate so the confirmation panel can show it.
+      //    If the estimate fails we still show the summary — feeStroops is null.
+      let feeStroops: string | null = null;
+      try {
+        const feeResult = await client.transaction.estimateFee({
+          transactionXdr: built.data,
+          network: client.networkConfig.network,
+        });
+        if (feeResult.status === "ok") {
+          feeStroops = String(feeResult.data.feeStroops);
+        }
+      } catch {
+        // fee estimation is best-effort; leave feeStroops as null
       }
 
-      // 3. Submit to Horizon
-      const submitted = await client.transaction.submit(signed.data);
-      if (submitted.status === "error") {
-        setError(submitted.error.message);
-      } else {
-        setStatus(`Payment sent — tx ${submitted.data.hash}`);
-        // Refresh so the balance reflects the outgoing amount.
-        const balResult = await client.account.getBalances(walletState.publicKey);
-        if (balResult.status === "ok") setBalances(balResult.data);
-      }
+      // 3. Store the unsigned XDR for use in confirmPayment.
+      pendingXdrRef.current = built.data;
+
+      // 4. Populate the confirmation summary — this triggers the UI to render
+      //    TransactionConfirmationSummary instead of proceeding to signing.
+      const assetLabel =
+        params.assetCode && params.assetCode !== "XLM"
+          ? params.assetCode
+          : "XLM";
+
+      setPendingSummary({
+        network,
+        destination: params.destination,
+        operationSummary: `Send ${params.amount} ${assetLabel} to ${params.destination.slice(0, 8)}…`,
+        asset: assetLabel,
+        amount: params.amount,
+        feeStroops,
+      });
+
       setLoading(false);
     },
-    [client, adapter, walletState],
+    [client, adapter, walletState, network],
   );
+
+  /**
+   * Sign and submit the pending transaction.
+   * Called after the user clicks "Confirm & open wallet" in the summary panel.
+   */
+  const confirmPayment = useCallback(async () => {
+    if (!client || !walletState?.publicKey || !pendingXdrRef.current) return;
+    setLoading(true);
+    setError(null);
+    setPendingSummary(null);
+
+    const xdr = pendingXdrRef.current;
+    pendingXdrRef.current = null;
+
+    // 1. Sign
+    const signed = await client.wallet.signTransaction(adapter, {
+      transactionXdr: xdr,
+      networkPassphrase: client.networkConfig.networkPassphrase,
+    });
+    if (signed.status === "error") {
+      setError(signed.error.message);
+      setLoading(false);
+      return;
+    }
+
+    // 2. Submit
+    const submitted = await client.transaction.submit(signed.data);
+    if (submitted.status === "error") {
+      setError(submitted.error.message);
+    } else {
+      setStatus(`Payment sent — tx ${submitted.data.hash}`);
+      const balResult = await client.account.getBalances(walletState.publicKey);
+      if (balResult.status === "ok") setBalances(balResult.data);
+    }
+    setLoading(false);
+  }, [client, adapter, walletState]);
+
+  /** Discard the pending payment without opening the wallet. */
+  const cancelPayment = useCallback(() => {
+    pendingXdrRef.current = null;
+    setPendingSummary(null);
+    setStatus("Transaction cancelled.");
+  }, []);
 
   return {
     client,
@@ -172,9 +319,12 @@ export function useSorokit(
     loading,
     error,
     status,
+    pendingSummary,
     connect,
     disconnect,
     refreshBalances,
     sendPayment,
+    confirmPayment,
+    cancelPayment,
   };
 }

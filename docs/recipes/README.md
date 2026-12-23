@@ -16,6 +16,7 @@ Branch on `result.status` — never wrap these calls in `try/catch`.
 | 2 | [Escrow with timelock](./02-escrow-timelock.md) | Funds held until a future timestamp |
 | 3 | [DEX atomic swap](./03-dex-atomic-swap.md) | Swap two assets atomically on the Stellar DEX |
 | 4 | [Soroban contract invoke with error handling](./04-soroban-invoke.md) | Invoke a smart contract with full error recovery |
+| â€” | [Soroban Contract Invocation Cookbook](./soroban-invocation-cookbook.md) | Comprehensive guide for reading, simulating, authorizing, and submitting contract calls |
 | 5 | [Batch payment with progress tracking](./05-batch-payment.md) | Send many payments, track success/failure per item |
 | 6 | [Portfolio rebalancing](./06-portfolio-rebalancing.md) | Read balances and swap to hit target allocations |
 | 7 | [Offer management on DEX](./07-offer-management.md) | Create, update, and cancel limit orders |
@@ -27,6 +28,7 @@ Branch on `result.status` — never wrap these calls in `try/catch`.
 | 13 | [Real-time balance alerts and streaming](./13-balance-alerts-streaming.md) | React to balance changes without polling yourself |
 | 14 | [Contract deployment with validation](./14-contract-deployment.md) | Deploy a Soroban WASM with pre-flight checks |
 | 15 | [Fee estimation and surge pricing](./15-fee-estimation.md) | Estimate fees accurately before building a transaction |
+| 21 | [Multi-endpoint failover and graceful degradation](./21-multi-endpoint-failover.md) | High availability, ledger skew mitigation, and safe writes |
 
 ---
 

@@ -6,6 +6,17 @@
  * - All other modules import only from shared/ or their own files.
  * - NetworkConfig is typed from shared/types — transaction/ and soroban/
  *   never import from network/.
+ *
+ * Resource Ownership & Lifecycle:
+ * - `SorokitClient` is a stateless configuration wrapper and API gateway.
+ * - It does NOT own or maintain background sockets, persistent connections,
+ *   or polling timers.
+ * - Single client instances can be safely reused across an application or
+ *   instantiated per-request in serverless workloads.
+ * - Any explicitly created streaming resources, WebSocket feeds, or
+ *   connection pools (`ConnectionPool`, `EndpointPool`, `createWebSocketTransactionFeed`,
+ *   or `subscribePrices`) are owned by the application that creates them and
+ *   must be cleaned up via their respective `close()`, `stop()`, or `unsubscribe()` handles.
  */
 
 import { resolveNetwork } from "../network/resolveNetwork";
@@ -303,6 +314,7 @@ import type {
   RotateSecretKeyOptions,
 } from "../shared/keyManagement";
 import type { Transaction } from "@stellar/stellar-sdk";
+import { assertConfigSafe } from "../shared/environment";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -1133,6 +1145,12 @@ export function validateClientConfig(
       "Configuration must be an object",
     );
   }
+
+  // SSR safety: reject config strings that contain server-only global
+  // references (e.g. process.env.SECRET interpolated by accident) when
+  // running in a browser context.
+  const safeCheck = assertConfigSafe(config as unknown as Record<string, unknown>);
+  if (safeCheck.status === "error") return safeCheck;
 
   const validNetworks = ["mainnet", "testnet", "futurenet"];
   if (!config.network) {

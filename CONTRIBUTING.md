@@ -11,7 +11,7 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
 ### Prerequisites
 
 - Node.js 18+
-- npm or yarn
+- Yarn 4 (via [Corepack](https://nodejs.org/api/corepack.html), which ships with Node 18+)
 - Git
 
 ### Development Setup
@@ -23,18 +23,22 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
    cd sorokit-core
    ```
 
-2. **Install dependencies**
+2. **Enable Corepack and install dependencies**
+
+   The repository declares `"packageManager": "yarn@4.x"` in `package.json`.
+   Corepack (bundled with Node.js) activates the correct Yarn version automatically.
 
    ```bash
-   npm install
+   corepack enable
+   yarn install
    ```
 
 3. **Verify the setup**
 
    ```bash
-   npm run typecheck
-   npm run test
-   npm run lint
+   yarn typecheck
+   yarn test
+   yarn lint
    ```
 
 ## Development Workflow
@@ -70,9 +74,9 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
 3. **Run checks locally**
 
    ```bash
-   npm run typecheck    # Check TypeScript types
-   npm run lint         # Run ESLint
-   npm run test         # Run tests with vitest
+   yarn typecheck   # Check TypeScript types
+   yarn lint        # Run ESLint
+   yarn test        # Run tests with vitest
    ```
 
    All checks must pass before opening a PR.
@@ -94,6 +98,26 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
 
    Then open a PR on GitHub with a clear title and description.
 
+## CI Workflow Security
+
+### Token Permissions
+
+All CI jobs run with the least-privilege token model:
+
+- The top-level `permissions: contents: read` in `ci.yml` restricts every job by default.
+- Each job also declares its own `permissions` block to make intent explicit.
+- No test, lint, or build job can write to the repository or request an OIDC token.
+
+### Publishing Credentials
+
+Publishing secrets (`NPM_TOKEN`) live only in `release.yml`, which triggers
+exclusively on version tag pushes — never on `pull_request` events.
+
+This means:
+- Fork pull requests **cannot** access release secrets.
+- A compromised dependency in a test step cannot exfiltrate publish credentials.
+- The publish job is the only job that requests `contents: write` and `id-token: write`.
+
 ## Pull Request Guidelines
 
 ### Before Opening a PR
@@ -106,7 +130,7 @@ Before pushing, always rebase/merge the latest main:
 git fetch origin main
 git rebase origin/main
 # or if conflicts exist, resolve and commit
-npm run typecheck && npm run lint && npm run test
+yarn typecheck && yarn lint && yarn test
 git push origin your-branch
 ```
 
@@ -160,6 +184,11 @@ Fixes #123 / Implements feature X
 Your PR can only be merged if ALL of the following are true:
 
 1. ✅ **All CI checks pass** — type-check, lint, test, build
+
+> **CI dependency caching**: every job caches `~/.npm` keyed on
+> `hashFiles('package-lock.json')`. Changing `package-lock.json` forces a
+> full cache miss on the next run. Generated build artifacts (`dist/`) are
+> never cached as dependencies.
 2. ✅ **At least 1 reviewer approval** — code review complete
 3. ✅ **No unresolved conversations** — feedback addressed
 4. ✅ **Branch is up to date with main** — enforced by GitHub, use "Update branch" button if needed
@@ -179,13 +208,13 @@ Your PR can only be merged if ALL of the following are true:
 
 ```bash
 # Run all tests once
-npm run test
+yarn test
 
 # Run in watch mode for development
-npm run test:watch
+yarn test:watch
 
 # Run specific test file
-npm run test -- account.test.ts
+yarn test -- account.test.ts
 ```
 
 ### Writing Tests
@@ -214,10 +243,10 @@ describe("account", () => {
 
 ## Code Style
 
-The project uses ESLint. Run `npm run lint` to check and fix issues automatically where possible:
+The project uses ESLint. Run `yarn lint` to check and fix issues automatically where possible:
 
 ```bash
-npm run lint -- --fix
+yarn lint --fix
 ```
 
 ### Style Guidelines
@@ -243,7 +272,7 @@ When adding new features, keep these principles in mind:
 TypeScript types must be valid. Run:
 
 ```bash
-npm run typecheck
+yarn typecheck
 ```
 
 No `any` without justification. If you must use `any`, add a comment explaining why.
@@ -293,11 +322,28 @@ Bump the version in `package.json` for releases (maintainers handle this).
 
 ## Build and Release
 
-- **Build:** `npm run build` — Outputs to `dist/` (ESM and CJS)
-- **Clean:** `npm run clean` — Removes `dist/`
-- **Dev:** `npm run dev` — Watch mode for development
+- **Build:** `yarn build` — Outputs to `dist/` (ESM and CJS)
+- **Clean:** `yarn clean` — Removes `dist/`
+- **Dev:** `yarn dev` — Watch mode for development
 
-Releases are handled by maintainers and published to npm.
+### Tagged releases
+
+Releases are created by pushing a version tag. The `release.yml` workflow runs automatically and enforces the following gates before creating a GitHub release:
+
+1. **Tag validation** — the tag must match `v<major>.<minor>.<patch>` and the `version` field in `package.json` must match the tag (pre-release suffixes are accepted).
+2. **Build and test gates** — typecheck, lint, test, and build must all pass on Node.js 22.
+3. **Provenance attestation** — a signed SLSA provenance attestation is generated for the dist outputs using GitHub's OIDC token (`actions/attest-build-provenance`).
+4. **Release summary** — the GitHub release body records the source commit SHA, tag, and build environment so every published artifact is traceable to an exact commit.
+
+To cut a release:
+
+```bash
+# Bump version in package.json first, then:
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Pre-release tags (e.g. `v1.2.3-beta.1`) are automatically marked as pre-releases on GitHub.
 
 ## Asking for Help
 

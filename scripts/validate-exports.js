@@ -1,5 +1,6 @@
 const { execSync } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 const Module = require('module');
 
 // Intercept require('vitest') to prevent Vitest from throwing "Vitest failed to access its internal state"
@@ -31,7 +32,7 @@ try {
   execSync('npm run build', { stdio: 'inherit' });
   console.log('Build completed successfully.\n');
 } catch (error) {
-  console.warn('⚠️ Warning: npm run build exited with an error. Proceeding with validation of built files.\n');
+  console.warn('⚠ Warning: npm run build exited with an error. Proceeding with validation of built files.\n');
 }
 
 const mainPath = path.resolve(__dirname, '../dist/index.js');
@@ -129,6 +130,17 @@ for (const name of expectedTestingExports) {
     failed = true;
   } else {
     console.log(`✅ Testing export "${name}" is present.`);
+  }
+}
+
+console.log('\nValidating package metadata export targets in package.json (#56)...');
+const pkg = require('../package.json');
+for (const [subpath, targets] of Object.entries(pkg.exports)) {
+  if (!targets.types || !targets.import || !targets.require) {
+    console.error(`❌ Export "${subpath}" in package.json is missing types, import, or require.`);
+    failed = true;
+  } else {
+    console.log(`✅ Subpath export "${subpath}" metadata is valid.`);
   }
 }
 
