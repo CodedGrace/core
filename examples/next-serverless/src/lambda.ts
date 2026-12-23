@@ -11,8 +11,11 @@
  *   STELLAR_NETWORK     — "mainnet" | "testnet" | "futurenet" (default: "testnet")
  */
 
-import { getServerClient, serverSendPayment } from "./sorokitServer";
-import type { NetworkType } from "../../../src/network/config";
+import {
+  getServerClient,
+  serverSendPayment,
+  validateServerConfig,
+} from "./sorokitServer";
 
 interface LambdaEvent {
   body?: string | null;
@@ -53,22 +56,19 @@ export async function handler(event: LambdaEvent): Promise<LambdaResponse> {
     return json(400, { error: "destination and amount are required" });
   }
 
-  const secretKey = process.env["SIGNING_SECRET_KEY"];
-  const sourcePublicKey = process.env["SOURCE_PUBLIC_KEY"];
-  const network = (process.env["STELLAR_NETWORK"] ?? "testnet") as NetworkType;
-
-  if (!secretKey || !sourcePublicKey) {
-    // Log server-side; never include secret key material in the response.
-    console.error("Missing SIGNING_SECRET_KEY or SOURCE_PUBLIC_KEY");
+  const configResult = validateServerConfig(process.env);
+  if (configResult.status === "error") {
+    console.error(configResult.error.message);
     return json(500, { error: "Server configuration error" });
   }
 
-  const client = getServerClient(network);
+  const config = configResult.data;
+  const client = getServerClient(config);
   const result = await serverSendPayment(client, {
-    sourcePublicKey,
+    sourcePublicKey: config.sourcePublicKey,
     destination,
     amount,
-    secretKey,
+    secretKey: config.secretKey,
   });
 
   if (result.status === "error") {

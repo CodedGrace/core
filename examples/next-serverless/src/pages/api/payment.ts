@@ -8,8 +8,11 @@
  */
 
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getServerClient, serverSendPayment } from "../../sorokitServer";
-import type { NetworkType } from "../../../../../src/network/config";
+import {
+  getServerClient,
+  serverSendPayment,
+  validateServerConfig,
+} from "../../sorokitServer";
 
 interface PaymentRequestBody {
   destination: string;
@@ -38,20 +41,18 @@ export default async function handler(
 
   // Source account and secret key come from environment variables.
   // Set these in .env.local — never commit them to the repo.
-  const secretKey = process.env.SIGNING_SECRET_KEY;
-  const sourcePublicKey = process.env.SOURCE_PUBLIC_KEY;
-  const network = (process.env.STELLAR_NETWORK ?? "testnet") as NetworkType;
-
-  if (!secretKey || !sourcePublicKey) {
-    return res.status(500).json({ error: "Server signing keys not configured" });
+  const configResult = validateServerConfig(process.env);
+  if (configResult.status === "error") {
+    return res.status(500).json({ error: "Server configuration error" });
   }
 
-  const client = getServerClient(network);
+  const config = configResult.data;
+  const client = getServerClient(config);
   const result = await serverSendPayment(client, {
-    sourcePublicKey,
+    sourcePublicKey: config.sourcePublicKey,
     destination,
     amount,
-    secretKey,
+    secretKey: config.secretKey,
   });
 
   if (result.status === "error") {
