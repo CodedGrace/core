@@ -12,10 +12,16 @@
 import { useState, useEffect, useCallback } from "react";
 import { createSorokitClient } from "../../../src/client/createSorokitClient";
 import { FreighterAdapter } from "../../../src/wallet/adapters/freighter";
+import {
+  onTransactionLifecycle,
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "../../../src/transaction/lifecycleCallbacks";
 import type { SorokitClient } from "../../../src/client/createSorokitClient";
 import type { WalletState, SWKInstance } from "../../../src/wallet/types";
 import type { AssetBalance } from "../../../src/account/types";
 import type { NetworkType } from "../../../src/network/config";
+import type { TransactionLifecycleEvent } from "../../../src/transaction/lifecycleCallbacks";
 
 export interface PaymentParams {
   destination: string;
@@ -24,6 +30,20 @@ export interface PaymentParams {
   assetCode?: string;
   assetIssuer?: string;
 }
+
+/**
+ * Human-readable label for each lifecycle stage, suitable for a progress
+ * indicator or status bar.
+ */
+export type TxLifecycleStatus =
+  | "idle"
+  | "building"
+  | "signing"
+  | "submitting"
+  | "confirmed"
+  | "failed"
+  | "rejected"
+  | "timeout";
 
 export interface UseSorokitReturn {
   /** null until the client is ready */
@@ -36,6 +56,11 @@ export interface UseSorokitReturn {
   error: string | null;
   /** Last success message */
   status: string | null;
+  /**
+   * Fine-grained transaction lifecycle status for rendering a step indicator.
+   * Transitions: idle → building → signing → submitting → confirmed | failed | rejected | timeout
+   */
+  txLifecycle: TxLifecycleStatus;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   refreshBalances: () => Promise<void>;
@@ -53,6 +78,7 @@ export function useSorokit(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [txLifecycle, setTxLifecycle] = useState<TxLifecycleStatus>("idle");
 
   // Build the client once on mount. createSorokitClient is synchronous and
   // cheap — it just validates config and resolves the network endpoints.
@@ -124,43 +150,81 @@ export function useSorokit(
       setError(null);
       setStatus(null);
 
-      // 1. Build the unsigned transaction XDR
-      const built = await client.transaction.buildPayment(walletState.publicKey, {
-        destination: params.destination,
-        amount: params.amount,
-        ...(params.assetCode && params.assetCode !== "XLM"
-          ? { assetCode: params.assetCode, assetIssuer: params.assetIssuer }
-          : {}),
-      });
-      if (built.status === "error") {
-        setError(built.error.message);
-        setLoading(false);
-        return;
-      }
+      // Generate one submissionId that ties together all lifecycle events for
+      // this payment: building, signing, submitting, and the final outcome.
+      const submissionId = generateSubmissionId();
 
-      // 2. Prompt the wallet to sign
-      const signed = await client.wallet.signTransaction(adapter, {
-        transactionXdr: built.data,
-        networkPassphrase: client.networkConfig.networkPassphrase,
+      // Subscribe to lifecycle events for this specific submission only.
+      // The unsubscribe function is called in the cleanup at the end of the
+      // callback so the listener is never left registered past this call.
+      const unsub = onTransactionLifecycle((e: TransactionLifecycleEvent) => {
+        if (e.submissionId !== submissionId) return;
+        setTxLifecycle(e.event === "timeout" ? "timeout" : e.event);
       });
-      if (signed.status === "error") {
-        // WALLET_SIGN_REJECTED means the user clicked "Reject" — not a crash.
-        setError(signed.error.message);
-        setLoading(false);
-        return;
-      }
 
-      // 3. Submit to Horizon
-      const submitted = await client.transaction.submit(signed.data);
-      if (submitted.status === "error") {
-        setError(submitted.error.message);
-      } else {
-        setStatus(`Payment sent — tx ${submitted.data.hash}`);
-        // Refresh so the balance reflects the outgoing amount.
-        const balResult = await client.account.getBalances(walletState.publicKey);
-        if (balResult.status === "ok") setBalances(balResult.data);
+      try {
+        // 1. Build the unsigned transaction XDR
+        emitLifecycleEvent({ event: "building", submissionId, timestamp: new Date().toISOString() });
+        const built = await client.transaction.buildPayment(walletState.publicKey, {
+          destination: params.destination,
+          amount: params.amount,
+          ...(params.assetCode && params.assetCode !== "XLM"
+            ? { assetCode: params.assetCode, assetIssuer: params.assetIssuer }
+            : {}),
+        });
+        if (built.status === "error") {
+          setError(built.error.message);
+          emitLifecycleEvent({
+            event: "failed",
+            submissionId,
+            error: built.error,
+            timestamp: new Date().toISOString(),
+          });
+          return;
+        }
+
+        // 2. Prompt the wallet to sign
+        emitLifecycleEvent({ event: "signing", submissionId, timestamp: new Date().toISOString() });
+        const signed = await client.wallet.signTransaction(adapter, {
+          transactionXdr: built.data,
+          networkPassphrase: client.networkConfig.networkPassphrase,
+        });
+        if (signed.status === "error") {
+          setError(signed.error.message);
+          // Distinguish wallet rejection from other signing errors.
+          const isRejection = signed.error.code === "WALLET_SIGN_REJECTED";
+          if (isRejection) {
+            emitLifecycleEvent({
+              event: "rejected",
+              submissionId,
+              error: signed.error,
+              timestamp: new Date().toISOString(),
+            });
+          } else {
+            emitLifecycleEvent({
+              event: "failed",
+              submissionId,
+              error: signed.error,
+              timestamp: new Date().toISOString(),
+            });
+          }
+          return;
+        }
+
+        // 3. Submit to Horizon — submitTransaction emits submitting + confirmed/failed/timeout
+        const submitted = await client.transaction.submit(signed.data, { submissionId });
+        if (submitted.status === "error") {
+          setError(submitted.error.message);
+        } else {
+          setStatus(`Payment sent — tx ${submitted.data.hash}`);
+          // Refresh so the balance reflects the outgoing amount.
+          const balResult = await client.account.getBalances(walletState.publicKey);
+          if (balResult.status === "ok") setBalances(balResult.data);
+        }
+      } finally {
+        unsub();
+        setLoading(false);
       }
-      setLoading(false);
     },
     [client, adapter, walletState],
   );
@@ -172,6 +236,7 @@ export function useSorokit(
     loading,
     error,
     status,
+    txLifecycle,
     connect,
     disconnect,
     refreshBalances,

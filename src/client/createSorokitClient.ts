@@ -894,12 +894,12 @@ export interface SorokitClient {
     /** Submit a signed transaction XDR */
     submit(
       signedXdr: string,
-      options?: number | (MainnetSafetyOptions & { timeoutMs?: number }),
+      options?: number | (MainnetSafetyOptions & { timeoutMs?: number; submissionId?: string }),
     ): Promise<SorokitResult<TransactionResult>>;
     /** Alias for submit; accepts the same Mainnet safety options. */
     submitTransaction(
       signedXdr: string,
-      options?: number | (MainnetSafetyOptions & { timeoutMs?: number }),
+      options?: number | (MainnetSafetyOptions & { timeoutMs?: number; submissionId?: string }),
     ): Promise<SorokitResult<TransactionResult>>;
     /**
      * Preview a transaction's effects before submitting it: projected balance

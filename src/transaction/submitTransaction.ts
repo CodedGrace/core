@@ -20,6 +20,10 @@ import { mapHorizonError, isSequenceError } from "../shared/horizonErrorMapper";
 import { traceTransactionSubmit, type TelemetrySpan } from "../performance/telemetry";
 import { invalidateAccount } from "../account/getAccount";
 import { invalidateSequenceCacheEntry } from "./buildTransaction";
+import {
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "./lifecycleCallbacks";
 
 // Shared circuit breaker registry for Horizon operations
 const horizonCircuitBreaker = new CircuitBreakerRegistry({
@@ -180,6 +184,27 @@ function detectNetworkPassphraseMismatch(
 }
 
 /**
+ * Options accepted by {@link submitTransaction}.
+ *
+ * Extends {@link MainnetSafetyOptions} with browser-UI lifecycle hooks.
+ */
+export interface SubmitTransactionOptions extends MainnetSafetyOptions {
+  signal?: AbortSignal | undefined;
+  /**
+   * Opaque identifier that correlates this submission with lifecycle events
+   * emitted via {@link onTransactionLifecycle}.
+   *
+   * When provided, `submitTransaction` emits `submitting`, then one of
+   * `confirmed` / `failed` / `timeout` under this id. Callers that also
+   * emit `building` and `signing` events (before calling this function)
+   * should reuse the same id so subscribers can track the full lifecycle.
+   *
+   * When omitted, a unique id is auto-generated.
+   */
+  submissionId?: string;
+}
+
+/**
  * Submit a signed transaction XDR to the Stellar network via Horizon.
  *
  * Validates the network passphrase before submission so that testnet/mainnet
@@ -188,10 +213,25 @@ function detectNetworkPassphraseMismatch(
  * When a `cache` is provided, a successful result is stored keyed by the
  * transaction hash to allow fast idempotent re-checks via `getTransactionStatus`.
  *
+ * ### Lifecycle events
+ *
+ * `submitTransaction` emits events to any listener registered via
+ * {@link onTransactionLifecycle}:
+ *
+ * - `submitting` — fired immediately before the Horizon request is sent.
+ * - `confirmed` — fired on success (transaction landed in a ledger).
+ * - `failed`    — fired when Horizon rejects the transaction or a non-timeout
+ *                 network error occurs.
+ * - `timeout`   — fired when Horizon did not confirm within its window.
+ *
+ * Pass `options.submissionId` to link these events with `building` / `signing`
+ * events that your UI code emits before calling this function.
+ *
  * @param horizonUrl        - Base URL of the Horizon server.
  * @param networkPassphrase - Network passphrase used to sign the transaction.
  * @param signedXdr         - Signed transaction XDR produced by `signTransaction`.
  * @param cache             - Optional cache for deduplication and status look-ups.
+ * @param options           - Safety, signal, and lifecycle options.
  * @returns `ok(TransactionResult)` on success, or `error(TX_SUBMIT_FAILED)` on failure.
  *
  * @example
@@ -205,7 +245,7 @@ export async function submitTransaction(
   networkPassphrase: string,
   signedXdr: string,
   cache?: SorokitCache,
-  options?: MainnetSafetyOptions & { signal?: AbortSignal | undefined },
+  options?: SubmitTransactionOptions,
 ): Promise<SorokitResult<TransactionResult>> {
   return traceTransactionSubmit((span) =>
     submitTransactionImpl(horizonUrl, networkPassphrase, signedXdr, span, cache, options),
@@ -218,8 +258,11 @@ async function submitTransactionImpl(
   signedXdr: string,
   span: TelemetrySpan | undefined,
   cache?: SorokitCache,
-  options?: MainnetSafetyOptions & { signal?: AbortSignal | undefined },
+  options?: SubmitTransactionOptions,
 ): Promise<SorokitResult<TransactionResult>> {
+  const submissionId = options?.submissionId ?? generateSubmissionId();
+  const now = () => new Date().toISOString();
+
   if (isXdrInvalidError(signedXdr)) {
     return err(
       SorokitErrorCode.TX_SUBMIT_FAILED,
@@ -294,6 +337,9 @@ async function submitTransactionImpl(
       _inFlightGroups.add(groupKey);
     }
 
+    // ── #278: Lifecycle — submitting ──────────────────────────────────────────
+    emitLifecycleEvent({ event: "submitting", submissionId, txHash, timestamp: now() });
+
     const response = await horizonCircuitBreaker.call(horizonUrl, async () => {
       return await retryWithBackoff(async () => {
         const server = createHorizonServer(horizonUrl, options);
@@ -329,6 +375,15 @@ async function submitTransactionImpl(
     dispatchTransactionEvent("tx_submitted", result);
     dispatchTransactionEvent("tx_confirmed", result);
 
+    // ── #278: Lifecycle — confirmed ───────────────────────────────────────────
+    emitLifecycleEvent({
+      event: "confirmed",
+      submissionId,
+      txHash: result.hash,
+      ledger: result.ledger ?? 0,
+      timestamp: now(),
+    });
+
     span?.setAttribute("transaction.hash", result.hash);
     span?.setStatus("ok");
     return ok(result);
@@ -349,17 +404,17 @@ async function submitTransactionImpl(
       fallbackCode: SorokitErrorCode.TX_SUBMIT_FAILED,
     });
     span?.recordError(cause);
+
+    const timedOut = isTimeoutError(cause);
+
     if (txHash) {
-      // A Horizon timeout leaves the transaction outcome unknown (it may
-      // still make it into a ledger), so it is reported as pending timeout
-      // rather than failed.
-      const timedOut = isTimeoutError(cause);
       dispatchTransactionEvent(timedOut ? "tx_timeout" : "tx_failed", {
         hash: txHash,
         status: timedOut ? "pending" : "failed",
       });
     }
-    return err(
+
+    const errorResult = err<TransactionResult>(
       mapped.code,
       mapped.code === SorokitErrorCode.TX_SUBMIT_FAILED
         ? describeSubmissionFailure(cause)
@@ -368,6 +423,21 @@ async function submitTransactionImpl(
       undefined,
       mapped.recovery ? { recovery: mapped.recovery } : undefined,
     );
+
+    // ── #278: Lifecycle — failed / timeout ────────────────────────────────────
+    if (timedOut) {
+      emitLifecycleEvent({ event: "timeout", submissionId, txHash, timestamp: now() });
+    } else if (errorResult.status === "error") {
+      emitLifecycleEvent({
+        event: "failed",
+        submissionId,
+        txHash,
+        error: errorResult.error,
+        timestamp: now(),
+      });
+    }
+
+    return errorResult;
   } finally {
     if (replayGroupId) _inFlightGroups.delete(replayKey(horizonUrl, replayGroupId));
   }
