@@ -227,6 +227,16 @@ export {
   SnapshotSizeError,
 } from "./contractSnapshot";
 export { calculateStorageRent, renewContractStorage } from "./storageExpiration";
+export {
+  projectTtlExpiry,
+  projectTtlFromMissing,
+  TTL_PROJECTION_ASSUMPTIONS,
+} from "./ttlProjection";
+export type {
+  TtlProjectionInput,
+  TtlProjectionResult,
+  ProjectTtlOptions,
+} from "./ttlProjection";
 export type { ContractSnapshot, SnapshotDiff, SnapshotRedactOptions } from "./contractSnapshot";
 export { analyzeCallOptimization } from "./callOptimization";
 export type {
