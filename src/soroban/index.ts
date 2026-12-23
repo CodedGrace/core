@@ -662,3 +662,15 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+export {
+  generateClientInterface,
+  mapSpecTypeTsType,
+} from "./contractClientGenerator";
+export type {
+  GeneratedClientInterface,
+  GeneratedFunction,
+  GeneratedParam,
+  SpecFunctionInput,
+  GenerateClientInterfaceOptions,
+} from "./contractClientGenerator";
