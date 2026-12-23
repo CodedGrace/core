@@ -63,6 +63,61 @@ describe("decodeNestedContractFailure", () => {
     expect(tree.root.children[0].decoded.raw).toBe(rootError.causes[0]);
   });
 
+  it("populates invocationPath on root node", () => {
+    const error = { message: "ROUTER_1", causes: [] };
+    const tree = decodeNestedContractFailure(error, DEFAULT_CONTRACT_ERROR_MAP);
+
+    expect(tree.root.invocationPath).toHaveLength(1);
+    expect(tree.root.invocationPath[0].depth).toBe(0);
+  });
+
+  it("populates invocationPath on child nodes with full ancestor chain", () => {
+    const error = {
+      message: "ROUTER_1",
+      causes: [
+        { message: "FACTORY_1", causes: [] },
+      ],
+    };
+    const tree = decodeNestedContractFailure(error, DEFAULT_CONTRACT_ERROR_MAP);
+    const child = tree.root.children[0];
+
+    // Child should have path: [root, child]
+    expect(child.invocationPath).toHaveLength(2);
+    expect(child.invocationPath[0].depth).toBe(0);
+    expect(child.invocationPath[1].depth).toBe(1);
+  });
+
+  it("includes code and message in every invocationPath entry", () => {
+    const error = { message: "ROUTER_SLIPPAGE_EXCEEDED", causes: [] };
+    const tree = decodeNestedContractFailure(error, ROUTER_CONTRACT_ERRORS);
+
+    const entry = tree.root.invocationPath[0];
+    expect(entry.code).toBe("ROUTER_SLIPPAGE_EXCEEDED");
+    expect(entry.message).toContain("slippage");
+  });
+
+  it("builds correct path for deeply nested failures", () => {
+    const error = {
+      message: "top level",
+      causes: [
+        {
+          message: "ROUTER_2",
+          causes: [
+            { message: "FACTORY_4", causes: [] },
+          ],
+        },
+      ],
+    };
+    const tree = decodeNestedContractFailure(error, DEFAULT_CONTRACT_ERROR_MAP);
+    const grandchild = tree.flat[2];
+
+    expect(grandchild.depth).toBe(2);
+    expect(grandchild.invocationPath).toHaveLength(3);
+    expect(grandchild.invocationPath[0].depth).toBe(0);
+    expect(grandchild.invocationPath[1].depth).toBe(1);
+    expect(grandchild.invocationPath[2].depth).toBe(2);
+  });
+
   it("handles errors without causes array gracefully", () => {
     const error = { message: "unknown error" };
     const tree = decodeNestedContractFailure(error, DEFAULT_CONTRACT_ERROR_MAP);

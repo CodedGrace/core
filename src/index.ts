@@ -987,9 +987,12 @@ export type {
   StaleMetadataCheckResult,
   InvalidateMetadataInput,
 } from "./soroban/contractMetadataCompatibility";
-// ─── Contract error decoding (#391) ───────────────────────────────────────────
+// ─── Contract error decoding (#391, #368) ─────────────────────────────────────
 export {
   decodeContractError,
+  decodeContractErrorSafe,
+  createContractErrorMap,
+  mergeContractErrorMaps,
   DEFAULT_CONTRACT_ERROR_MAP,
   FACTORY_CONTRACT_ERRORS,
   ROUTER_CONTRACT_ERRORS,
@@ -1006,7 +1009,12 @@ export {
 export type {
   ContractErrorInfo,
   ContractErrorMap,
+  ContractErrorMapEntry,
+  ContractErrorDecodeOptions,
   DecodedContractError,
+  InvocationTraceEntry,
+  NestedContractFailureNode,
+  NestedContractFailureTree,
 } from "./soroban/contractErrors";
 export { ContractInteractionBuilder, createContractInteractionBuilder } from "./soroban";
 export type {
