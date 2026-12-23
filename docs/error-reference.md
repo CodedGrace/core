@@ -186,3 +186,26 @@ switch (domain) {
     console.error("Unknown error:", result.error);
 }
 ```
+
+## Simulation failure classification
+
+`classifySimulationFailure` distinguishes authorization failures from other contract errors:
+
+| Kind | Meaning | Recovery |
+|---|---|---|
+| `auth_missing` | Required signing credentials absent | Sign auth entries before submitting |
+| `auth_mismatched` | Credential invalid or expired | Re-simulate and re-sign |
+| `contract_error` | Contract-level error unrelated to auth | Review invocation arguments |
+| `network_error` | RPC transport failure | Retry after checking endpoint health |
+| `unknown` | Could not classify | Inspect `originalError` |
+
+```ts
+import { classifySimulationFailure } from "sorokit-core";
+
+const diag = classifySimulationFailure(error, authEntries);
+// diag.originalError is always the raw error — never discarded
+console.log(diag.kind, diag.hint);
+```
+
+The `originalError` field is always preserved. Classification is best-effort based on
+the error message; treat it as a starting point, not a definitive verdict.
