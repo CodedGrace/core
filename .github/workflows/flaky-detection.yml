@@ -1,0 +1,91 @@
+name: Flaky Test Detection
+
+on:
+  schedule:
+    # Every Wednesday at 07:00 UTC
+    - cron: '0 7 * * 3'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: 'Number of test runs (1–10)'
+        required: false
+        default: '3'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test-runs:
+    name: Test run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Run tests (run ${{ matrix.run }})
+        continue-on-error: true
+        run: |
+          RUNS=${{ inputs.runs || '3' }}
+          if [ "${{ matrix.run }}" -le "$RUNS" ]; then
+            yarn vitest --run --reporter=json --outputFile=vitest-run-${{ matrix.run }}.json
+          else
+            echo "Skipping run ${{ matrix.run }} (requested runs: $RUNS)"
+          fi
+
+      - name: Upload run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-run-${{ matrix.run }}-${{ github.run_id }}
+          path: vitest-run-${{ matrix.run }}.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  analyze:
+    name: Analyze flakiness
+    runs-on: ubuntu-latest
+    needs: test-runs
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Download all run artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vitest-run-*-${{ github.run_id }}
+          merge-multiple: true
+
+      - name: Analyze results
+        run: |
+          node scripts/detect-flaky.mjs --runs ${{ inputs.runs || '3' }}
+
+      - name: Upload flaky evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flaky-evidence-${{ github.run_id }}
+          path: vitest-run-*.json
+          if-no-files-found: warn
+          retention-days: 30
