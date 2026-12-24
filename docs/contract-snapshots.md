@@ -65,3 +65,7 @@ pruneContractSnapshots();
 - Snapshots may include WASM hashes that identify contract code. Do not log or transmit snapshots without redaction in multi-tenant environments.
 - Use `redactKeys` for any field that could reveal operational secrets.
 - In serverless or edge environments, call `clearSnapshots()` between requests to prevent cross-request state leakage.
+
+## Readable XDR state diffs
+
+When comparing raw XDR-encoded snapshots captured via `captureContractState` and `diffContractState`, use `buildContractStateDiffView` to present added, removed, and changed entries with decoded values while preserving raw XDR and handling undecodable entries safely. See [Readable Contract State Diff View](./contract-state-diff-view.md).

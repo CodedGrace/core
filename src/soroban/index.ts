@@ -226,6 +226,19 @@ export {
   MAX_SNAPSHOT_STATE_BYTES,
   SnapshotSizeError,
 } from "./contractSnapshot";
+export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./stateDiffView";
 export { calculateStorageRent, renewContractStorage } from "./storageExpiration";
 export type { ContractSnapshot, SnapshotDiff, SnapshotRedactOptions } from "./contractSnapshot";
 export { analyzeCallOptimization } from "./callOptimization";
