@@ -227,6 +227,24 @@ export {
   SnapshotSizeError,
 } from "./contractSnapshot";
 export { calculateStorageRent, renewContractStorage } from "./storageExpiration";
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+} from "./contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ReadContractDataWithTtlOptions,
+  ContractStorageDurability,
+  TtlExtensionAction,
+  TtlExtensionPolicy,
+  TtlExtensionDecision,
+  TtlFeeEvaluation,
+} from "./contractDataTtl";
 export type { ContractSnapshot, SnapshotDiff, SnapshotRedactOptions } from "./contractSnapshot";
 export { analyzeCallOptimization } from "./callOptimization";
 export type {

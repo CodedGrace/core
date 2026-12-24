@@ -1225,11 +1225,29 @@ export type {
   SorobanPollConfig,
 } from "./soroban/types";
 
-// ─── Storage expiration tracking (#502) ──────────────────────────────────────
+// ─── Storage expiration tracking (#502, #51, #375) ───────────────────────────
 export {
   calculateStorageRent,
   renewContractStorage,
 } from "./soroban/storageExpiration";
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+} from "./soroban/contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ReadContractDataWithTtlOptions,
+  ContractStorageDurability,
+  TtlExtensionAction,
+  TtlExtensionPolicy,
+  TtlExtensionDecision,
+  TtlFeeEvaluation,
+} from "./soroban/contractDataTtl";
 
 // ─── Response system ──────────────────────────────────────────────────────────
 

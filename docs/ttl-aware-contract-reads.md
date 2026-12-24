@@ -56,16 +56,49 @@ if (result.status === "error") {
 
 ## Renewal guidance
 
+> **Inspection vs. Extension:** Reading TTL (`classifyContractDataTtl`,
+> `readContractDataWithTtl`, `calculateStorageRent`) is read-only and free.
+> Extending TTL (`renewContractStorage` / `ExtendFootprintTTL`) is a
+> state-mutating transaction that incurs fees and requires simulation and
+> signing. The `estimatedRenewalCostStroops` field returned by
+> `calculateStorageRent` is only a rough pre-simulation heuristic — always
+> simulate the built transaction before signing.
+>
+> See [Contract Data TTL Extension Policy and Fees](./contract-ttl-extension-policy.md)
+> for the full decision workflow, simulation and fee budget checks, durability
+> rules, and handling of expired or unavailable ledger entries.
+
 ```ts
-import { shouldRenewContractData, calculateStorageRent, renewContractStorage } from "sorokit-core";
+import {
+  shouldRenewContractData,
+  calculateStorageRent,
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+  renewContractStorage,
+  simulateTransaction,
+} from "sorokit-core";
 
 const rentResult = await calculateStorageRent([contractId], { rpcUrl, networkPassphrase });
 if (rentResult.status === "ok") {
   const entry = rentResult.data.entries[0];
-  if (shouldRenewContractData(entry.remainingLedgers, 10_000)) {
-    // Fewer than 10 000 ledgers (~2 days on Mainnet) remain — renew
-    const renewal = await renewContractStorage(contractId, 100_000, renewOptions);
-    // Sign and submit renewal.data.operationXdr
+  const decision = evaluateTtlExtensionPolicy(
+    rentResult.data.ledgerSequence,
+    entry?.liveUntilLedgerSeq || undefined,
+    { renewThresholdLedgers: 10_000, extendToLedgers: 100_000, durability: "instance" },
+  );
+  if (decision.status === "ok" && decision.data.action === "extend") {
+    const renewal = await renewContractStorage(
+      contractId,
+      decision.data.recommendedExtendTo!,
+      renewOptions,
+    );
+    if (renewal.status === "ok") {
+      const sim = await simulateTransaction(rpcUrl, networkPassphrase, renewal.data.operationXdr);
+      if (sim.status === "ok") {
+        const feeCheck = evaluateTtlExtensionFee(sim.data, 5_000_000n);
+        // Sign and submit only when feeCheck.status === "ok" && feeCheck.data.approved
+      }
+    }
   }
 }
 ```

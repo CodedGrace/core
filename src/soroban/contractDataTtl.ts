@@ -10,6 +10,7 @@
 
 import { ok, err, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
+import type { SimulateTransactionResult } from "./types";
 
 // ─── TTL state classification ─────────────────────────────────────────────────
 
@@ -172,4 +173,259 @@ export function shouldRenewContractData(
   thresholdLedgers = 100,
 ): boolean {
   return remainingLedgers <= thresholdLedgers;
+}
+
+// ─── TTL extension decision workflow (#375) ───────────────────────────────────
+
+/** Soroban contract storage durability class. */
+export type ContractStorageDurability = "persistent" | "temporary" | "instance";
+
+/**
+ * Action recommended after inspecting a ledger entry's TTL state:
+ * - `"none"`             — Entry is live with remaining TTL above `renewThresholdLedgers`.
+ * - `"extend"`           — Entry is live and within the renewal window; build + simulate `ExtendFootprintTTL`.
+ * - `"restore_required"` — Persistent/instance entry has expired; `ExtendFootprintTTL` alone cannot revive it
+ *                          and `RestoreFootprint` (with simulation + fee approval) is required first.
+ * - `"unavailable"`      — Entry is missing (never written / pruned / unavailable) or an expired temporary
+ *                          entry that cannot be restored.
+ */
+export type TtlExtensionAction =
+  | "none"
+  | "extend"
+  | "restore_required"
+  | "unavailable";
+
+/** Policy inputs for deciding whether and how to extend a contract data entry's TTL. */
+export interface TtlExtensionPolicy {
+  /** Renew when remaining ledgers are at or below this threshold (>= 0 integer). */
+  renewThresholdLedgers: number;
+  /**
+   * Relative TTL target in ledgers from the last closed ledger (LCL) passed to
+   * `Operation.extendFootprintTtl({ extendTo })`. Must be a positive integer.
+   */
+  extendToLedgers: number;
+  /** Storage durability class of the inspected entry. Defaults to `"persistent"`. */
+  durability?: ContractStorageDurability;
+}
+
+/** Structured decision returned by {@link evaluateTtlExtensionPolicy}. */
+export interface TtlExtensionDecision {
+  action: TtlExtensionAction;
+  ttlState: ContractDataTtlState;
+  durability: ContractStorageDurability;
+  latestLedger: number;
+  liveUntilLedgerSeq?: number;
+  remainingLedgers?: number;
+  /** Suggested relative `extendTo` value when `action === "extend"`. */
+  recommendedExtendTo?: number;
+  /** `true` when the next step is a state-mutating Soroban operation that must be simulated first. */
+  requiresSimulation: boolean;
+  /** Human-readable explanation of the policy outcome. */
+  reason: string;
+}
+
+/** Result of evaluating a simulated TTL extension fee against an optional stroop cap. */
+export interface TtlFeeEvaluation {
+  approved: boolean;
+  minResourceFee: string;
+  totalFee: string;
+  maxFeeStroops?: string;
+  reason: string;
+}
+
+function parseNonNegativeStroops(
+  value: string | bigint | undefined,
+  fieldName: string,
+): SorokitResult<bigint> {
+  if (typeof value === "bigint") {
+    if (value < 0n) {
+      return err(
+        SorokitErrorCode.VALIDATION,
+        `${fieldName} must be a non-negative stroop integer.`,
+      );
+    }
+    return ok(value);
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    return ok(BigInt(value.trim()));
+  }
+  return err(
+    SorokitErrorCode.VALIDATION,
+    `${fieldName} must be a non-negative integer string or bigint in stroops.`,
+  );
+}
+
+/**
+ * Evaluate a contract storage entry's TTL inspection result against an explicit
+ * extension policy (#375).
+ *
+ * This helper is pure and read-only: it distinguishes inspection from extension,
+ * never submits transactions, and does not replace contract authorization or
+ * security audit review.
+ */
+export function evaluateTtlExtensionPolicy(
+  latestLedger: number,
+  liveUntilLedgerSeq: number | undefined,
+  policy: TtlExtensionPolicy,
+): SorokitResult<TtlExtensionDecision> {
+  if (!Number.isInteger(latestLedger) || latestLedger < 0) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      "latestLedger must be a non-negative integer.",
+    );
+  }
+  if (
+    liveUntilLedgerSeq !== undefined &&
+    (!Number.isInteger(liveUntilLedgerSeq) || liveUntilLedgerSeq < 0)
+  ) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      "liveUntilLedgerSeq must be a non-negative integer when provided.",
+    );
+  }
+  if (
+    !Number.isInteger(policy.renewThresholdLedgers) ||
+    policy.renewThresholdLedgers < 0
+  ) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      "renewThresholdLedgers must be a non-negative integer.",
+    );
+  }
+  if (!Number.isInteger(policy.extendToLedgers) || policy.extendToLedgers <= 0) {
+    return err(
+      SorokitErrorCode.VALIDATION,
+      "extendToLedgers must be a positive integer (relative ledgers from LCL).",
+    );
+  }
+
+  const durability: ContractStorageDurability = policy.durability ?? "persistent";
+  const inspected = buildContractDataTtlResult(latestLedger, liveUntilLedgerSeq);
+
+  if (inspected.ttlState === "missing") {
+    return ok({
+      action: "unavailable",
+      ttlState: inspected.ttlState,
+      durability,
+      latestLedger,
+      requiresSimulation: false,
+      reason:
+        "Ledger entry is missing or unavailable from RPC; it cannot be extended blindly. Verify whether the entry was never written, already archived, or pruned.",
+    });
+  }
+
+  if (inspected.ttlState === "expired") {
+    if (durability === "temporary") {
+      return ok({
+        action: "unavailable",
+        ttlState: inspected.ttlState,
+        durability,
+        latestLedger,
+        ...(inspected.liveUntilLedgerSeq !== undefined
+          ? { liveUntilLedgerSeq: inspected.liveUntilLedgerSeq }
+          : {}),
+        remainingLedgers: 0,
+        requiresSimulation: false,
+        reason:
+          "Temporary storage entry has expired and cannot be extended or restored; the contract must recreate it if still needed.",
+      });
+    }
+
+    return ok({
+      action: "restore_required",
+      ttlState: inspected.ttlState,
+      durability,
+      latestLedger,
+      ...(inspected.liveUntilLedgerSeq !== undefined
+        ? { liveUntilLedgerSeq: inspected.liveUntilLedgerSeq }
+        : {}),
+      remainingLedgers: 0,
+      requiresSimulation: true,
+      reason: `Expired ${durability} entry cannot be renewed with ExtendFootprintTTL alone; simulate and submit RestoreFootprint before extending TTL.`,
+    });
+  }
+
+  const remaining = inspected.remainingLedgers ?? 0;
+  if (shouldRenewContractData(remaining, policy.renewThresholdLedgers)) {
+    return ok({
+      action: "extend",
+      ttlState: inspected.ttlState,
+      durability,
+      latestLedger,
+      ...(inspected.liveUntilLedgerSeq !== undefined
+        ? { liveUntilLedgerSeq: inspected.liveUntilLedgerSeq }
+        : {}),
+      remainingLedgers: remaining,
+      recommendedExtendTo: policy.extendToLedgers,
+      requiresSimulation: true,
+      reason: `Remaining TTL (${remaining} ledgers) is within the ${policy.renewThresholdLedgers}-ledger renewal threshold; build and simulate ExtendFootprintTTL(${policy.extendToLedgers}) before signing.`,
+    });
+  }
+
+  return ok({
+    action: "none",
+    ttlState: inspected.ttlState,
+    durability,
+    latestLedger,
+    ...(inspected.liveUntilLedgerSeq !== undefined
+      ? { liveUntilLedgerSeq: inspected.liveUntilLedgerSeq }
+      : {}),
+    remainingLedgers: remaining,
+    requiresSimulation: false,
+    reason: `Remaining TTL (${remaining} ledgers) exceeds the ${policy.renewThresholdLedgers}-ledger threshold; no extension needed.`,
+  });
+}
+
+/**
+ * Validate a simulated TTL extension transaction against an optional maximum
+ * fee budget in stroops (#375).
+ *
+ * Returns an error result if simulation failed or produced unparseable fees —
+ * never falls back to approving an unsimulated or failed transaction.
+ */
+export function evaluateTtlExtensionFee(
+  simulation: SimulateTransactionResult,
+  maxFeeStroops?: string | bigint,
+): SorokitResult<TtlFeeEvaluation> {
+  if (!simulation.success) {
+    return err(
+      SorokitErrorCode.SOROBAN_SIMULATION_FAILED,
+      `Cannot approve TTL extension fee for a failed simulation: ${
+        simulation.error ?? "unknown simulation error"
+      }`,
+    );
+  }
+
+  const minFeeStr = simulation.feeBreakdown?.minResourceFee ?? simulation.fee;
+  const totalFeeStr = simulation.feeBreakdown?.total ?? minFeeStr;
+
+  const parsedMin = parseNonNegativeStroops(minFeeStr, "minResourceFee");
+  if (parsedMin.status === "error") return parsedMin;
+
+  const parsedTotal = parseNonNegativeStroops(totalFeeStr, "totalFee");
+  if (parsedTotal.status === "error") return parsedTotal;
+
+  if (maxFeeStroops === undefined) {
+    return ok({
+      approved: true,
+      minResourceFee: parsedMin.data.toString(),
+      totalFee: parsedTotal.data.toString(),
+      reason:
+        "Simulation succeeded; no maxFeeStroops ceiling configured. Review fees before signing.",
+    });
+  }
+
+  const parsedMax = parseNonNegativeStroops(maxFeeStroops, "maxFeeStroops");
+  if (parsedMax.status === "error") return parsedMax;
+
+  const approved = parsedTotal.data <= parsedMax.data;
+  return ok({
+    approved,
+    minResourceFee: parsedMin.data.toString(),
+    totalFee: parsedTotal.data.toString(),
+    maxFeeStroops: parsedMax.data.toString(),
+    reason: approved
+      ? `Simulated TTL extension fee (${parsedTotal.data.toString()} stroops) is within maxFeeStroops (${parsedMax.data.toString()}).`
+      : `Simulated TTL extension fee (${parsedTotal.data.toString()} stroops) exceeds maxFeeStroops (${parsedMax.data.toString()}).`,
+  });
 }
