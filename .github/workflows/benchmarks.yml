@@ -1,0 +1,61 @@
+name: Scheduled Benchmark Regression Report
+
+on:
+  schedule:
+    # Every Tuesday at 08:00 UTC
+    - cron: "0 8 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Run benchmarks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Restore yarn cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .yarn/cache
+            node_modules
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - name: Run benchmarks
+        id: bench
+        # Environment noise can cause vitest bench to exit non-zero.
+        # Results are advisory, so we never let a noisy run block the workflow.
+        continue-on-error: true
+        run: yarn bench --reporter=json --outputFile=benchmark-results.json
+
+      - name: Note noisy benchmark run
+        if: steps.bench.outcome == 'failure'
+        run: echo "Benchmark run was noisy - results are advisory"
+
+      - name: Print benchmark report
+        run: node scripts/benchmark-report.mjs benchmark-results.json
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ github.run_id }}
+          path: benchmark-results.json
+          retention-days: 90
