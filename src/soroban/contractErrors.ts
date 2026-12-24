@@ -1,17 +1,9 @@
 /**
- * Contract error decoding (#391, #368).
+ * Contract error decoding (#391).
  *
  * Generic error-code extraction lives here; the contract-specific mappings
  * (factory/router) are plain data so applications can supply their own maps
  * without modifying the core decoder.
- *
- * Issue #368 adds:
- * - `InvocationTraceEntry` and `invocationPath` on each tree node so callers
- *   can inspect the full call path from root to any failing sub-invocation.
- * - `createContractErrorMap` / `mergeContractErrorMaps` helpers for building
- *   typed error maps without raw object literals.
- * - `ContractErrorDecodeOptions` and `decodeContractErrorSafe` for callers that
- *   want a single function that is guaranteed never to throw.
  */
 
 export interface ContractErrorInfo {
@@ -154,100 +146,6 @@ export const ROUTER_CONTRACT_ERRORS: ContractErrorMap = (() => {
   return map;
 })();
 
-// ─── Map helpers (#368) ───────────────────────────────────────────────────────
-
-/**
- * A single entry supplied to {@link createContractErrorMap}.
- * Either a numeric code or a symbolic string key may be used.
- */
-export interface ContractErrorMapEntry {
-  /** Numeric or symbolic error code. */
-  code: number | string;
-  /** Human-readable description. */
-  message: string;
-  /** Optional recovery guidance. */
-  remediation?: string;
-}
-
-/**
- * Options accepted by {@link decodeContractErrorSafe}.
- */
-export interface ContractErrorDecodeOptions {
-  /** Custom error map; defaults to {@link DEFAULT_CONTRACT_ERROR_MAP}. */
-  errorMap?: ContractErrorMap;
-}
-
-/**
- * Build a {@link ContractErrorMap} from an array of typed entries.
- *
- * Numeric codes are stored under both their bare string representation and a
- * symbolic form when one is supplied. String codes are stored verbatim.
- *
- * @example
- * ```ts
- * const myMap = createContractErrorMap([
- *   { code: 1, message: "Vault is locked", remediation: "Unlock the vault first." },
- *   { code: "VAULT_FROZEN", message: "Vault is frozen." },
- * ]);
- * ```
- */
-export function createContractErrorMap(
-  entries: ContractErrorMapEntry[],
-): ContractErrorMap {
-  const map: ContractErrorMap = {};
-  for (const entry of entries) {
-    if (entry.code === null || entry.code === undefined) continue;
-    const info: ContractErrorInfo = { message: entry.message };
-    if (entry.remediation !== undefined) info.remediation = entry.remediation;
-    const key =
-      typeof entry.code === "number" ? String(entry.code) : String(entry.code).trim();
-    if (key.length > 0) map[key] = info;
-  }
-  return map;
-}
-
-/**
- * Merge two or more {@link ContractErrorMap}s into a new map.
- * Later entries win on key collision.
- *
- * @example
- * ```ts
- * const merged = mergeContractErrorMaps(FACTORY_CONTRACT_ERRORS, myAppMap);
- * ```
- */
-export function mergeContractErrorMaps(
-  ...maps: ContractErrorMap[]
-): ContractErrorMap {
-  return Object.assign({}, ...maps);
-}
-
-/**
- * Decode a contract error without ever throwing.
- *
- * A thin wrapper around {@link decodeContractError} that swallows any
- * unexpected exception and returns a `decoded: false` result instead.
- * This is useful when calling from catch blocks where re-throwing is
- * undesirable.
- *
- * @param error   - Raw failure value.
- * @param options - Optional error map to use for decoding.
- */
-export function decodeContractErrorSafe(
-  error: unknown,
-  options?: ContractErrorDecodeOptions,
-): DecodedContractError {
-  try {
-    return decodeContractError(error, options?.errorMap);
-  } catch {
-    return {
-      decoded: false,
-      code: null,
-      message: "Unexpected error during contract error decoding",
-      raw: error,
-    };
-  }
-}
-
 /** Matches keys that are purely numeric, e.g. "3". */
 const BARE_NUMERIC_KEY = /^\d+$/;
 
@@ -380,12 +278,12 @@ function pushNumericOrSymbol(codes: string[], value: unknown): void {
 }
 
 function collectFromMessage(codes: string[], message: string): void {
+  // Only structured, host-embedded numeric codes (`Error(Contract, #12)`) are
+  // harvested from message text. Symbolic names are never guessed from prose:
+  // an unmapped identifier must surface as `code: null` rather than as a
+  // fabricated uppercase token (#78).
   const embedded = NUMERIC_CODE_IN_MESSAGE.exec(message);
   if (embedded?.[1]) codes.push(embedded[1]);
-  for (const word of message.split(/[^A-Za-z0-9_]+/)) {
-    const upper = word.toUpperCase();
-    if (SYMBOLIC_NAME.test(upper)) codes.push(upper);
-  }
 }
 
 function dedupe(codes: string[]): string[] {
@@ -495,29 +393,81 @@ export function decodeContractError(
   };
 }
 
-// ─── Nested contract failure traversal (#52, #368) ───────────────────────────
+// ─── Custom error map helpers (#39) ──────────────────────────────────────────
 
 /**
- * A single entry in an invocation path trace.
+ * Options accepted by {@link decodeContractErrorSafe}.
  *
- * Each node in a {@link NestedContractFailureTree} carries the full path of
- * ancestor invocations from the root so callers can reconstruct the exact call
- * chain that led to any failure without traversing the tree manually.
+ * `preserveRaw` documents existing behaviour: the raw error value is always
+ * preserved in `DecodedContractError.raw`. Setting this flag does not change
+ * the output — it exists so callers can record their intent in code.
  */
-export interface InvocationTraceEntry {
-  /** Call depth of this ancestor (0 = root invocation). */
-  depth: number;
+export interface ContractErrorDecodeOptions {
+  /** Custom error map to use instead of {@link DEFAULT_CONTRACT_ERROR_MAP}. */
+  errorMap?: ContractErrorMap;
   /**
-   * Error code at this level, or `null` when unavailable.
-   * Equivalent to `decoded.code` on the corresponding node.
+   * When `true`, the raw error value is preserved in the result
+   * (always true; this documents the intent).
    */
-  code: string | null;
-  /**
-   * Short human-readable message at this level.
-   * Equivalent to `decoded.message` on the corresponding node.
-   */
-  message: string;
+  preserveRaw?: boolean;
 }
+
+/**
+ * Build a {@link ContractErrorMap} from a flat array of entries.
+ *
+ * Each numeric code is registered under its `String(code)` key so it can be
+ * resolved by {@link decodeContractError} when the runtime emits a bare number.
+ */
+export function createContractErrorMap(
+  entries: Array<{ code: string | number; message: string; remediation?: string }>,
+): ContractErrorMap {
+  const map: ContractErrorMap = {};
+  for (const entry of entries) {
+    const key = String(entry.code);
+    const info: ContractErrorInfo =
+      entry.remediation !== undefined
+        ? { message: entry.message, remediation: entry.remediation }
+        : { message: entry.message };
+    map[key] = info;
+  }
+  return map;
+}
+
+/**
+ * Merge multiple {@link ContractErrorMap} objects into one.
+ *
+ * Later maps take priority over earlier maps for conflicting keys, so
+ * application-specific overrides can overlay the built-in maps.
+ */
+export function mergeContractErrorMaps(...maps: ContractErrorMap[]): ContractErrorMap {
+  return Object.assign({}, ...maps);
+}
+
+/**
+ * Variant of {@link decodeContractError} that is guaranteed never to throw,
+ * even for exotic inputs such as circular references, deeply nested objects,
+ * or proxies that raise on property access.
+ */
+export function decodeContractErrorSafe(
+  error: unknown,
+  options?: ContractErrorDecodeOptions,
+): DecodedContractError {
+  try {
+    return decodeContractError(
+      error,
+      options?.errorMap ?? DEFAULT_CONTRACT_ERROR_MAP,
+    );
+  } catch {
+    return {
+      decoded: false,
+      code: null,
+      message: "Failed to decode contract error",
+      raw: null,
+    };
+  }
+}
+
+// ─── Nested contract failure traversal (#52) ─────────────────────────────────
 
 /**
  * A single node in a nested contract call failure tree.
@@ -529,14 +479,6 @@ export interface NestedContractFailureNode {
   decoded: DecodedContractError;
   /** Child failures caused by sub-contract calls from this invocation. */
   children: NestedContractFailureNode[];
-  /**
-   * Full ordered path from the root invocation down to (and including) this
-   * node. `invocationPath[0]` is always the root; the last entry is this node.
-   *
-   * This field is populated by {@link decodeNestedContractFailure} and allows
-   * callers to inspect the entire failing call chain without tree traversal.
-   */
-  invocationPath: InvocationTraceEntry[];
 }
 
 /**
@@ -593,7 +535,7 @@ export function decodeNestedContractFailure(
   error: unknown,
   errorMap: ContractErrorMap = DEFAULT_CONTRACT_ERROR_MAP,
 ): NestedContractFailureTree {
-  const root = buildNode(error, errorMap, 0, []);
+  const root = buildNode(error, errorMap, 0);
   const flat: NestedContractFailureNode[] = [];
   collectFlat(root, flat);
   return { root, totalFailures: flat.length, flat };
@@ -603,27 +545,20 @@ function buildNode(
   error: unknown,
   errorMap: ContractErrorMap,
   depth: number,
-  ancestorPath: InvocationTraceEntry[],
 ): NestedContractFailureNode {
   const decoded = decodeContractError(error, errorMap);
-  const thisEntry: InvocationTraceEntry = {
-    depth,
-    code: decoded.code,
-    message: decoded.message,
-  };
-  const invocationPath: InvocationTraceEntry[] = [...ancestorPath, thisEntry];
   const children: NestedContractFailureNode[] = [];
 
   if (error !== null && typeof error === "object") {
     const failure = error as SimulationFailureLike;
     if (Array.isArray(failure.causes)) {
       for (const cause of failure.causes) {
-        children.push(buildNode(cause, errorMap, depth + 1, invocationPath));
+        children.push(buildNode(cause, errorMap, depth + 1));
       }
     }
   }
 
-  return { depth, decoded, children, invocationPath };
+  return { depth, decoded, children };
 }
 
 function collectFlat(

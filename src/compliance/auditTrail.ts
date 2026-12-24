@@ -237,7 +237,7 @@ export function createFileSink(filePath: string): AuditSink {
     return { write: () => undefined };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // Node-only file transport; guarded by the runtime capability checks above.
   const fs = require("fs") as typeof import("fs");
   let fd: number | null = null;
 
