@@ -11,9 +11,14 @@
       <label><input type="checkbox" id="pause" /> Pause</label>
       <input id="filter" type="text" placeholder="Filter by operation, module, or error code..." />
       <span id="count">0 events</span>
+      <label style="margin-left:12px">
+        <input type="checkbox" id="show-stream-timeline" />
+        Stream timeline
+      </label>
     </div>
+    <div id="stream-summary" aria-live="polite" role="status" style="display:none"></div>
     <div id="layout">
-      <ul id="timeline"></ul>
+      <ul id="timeline" role="list" aria-label="SDK operation timeline"></ul>
       <pre id="details">Select an event to see full context.</pre>
     </div>
     <script src="panel.js"></script>

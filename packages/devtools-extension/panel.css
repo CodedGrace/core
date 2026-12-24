@@ -91,3 +91,85 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ── Stream timeline styles (#340) ───────────────────────────────────────── */
+
+#stream-summary {
+  display: none;
+  font-size: 11px;
+  color: #333;
+  background: #eef3fb;
+  border-bottom: 1px solid #c8d8ea;
+  padding: 4px 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-family: monospace;
+}
+
+.stream-gap {
+  padding: 3px 8px;
+  background: #fff3cd;
+  border-bottom: 1px solid #f0c040;
+  color: #7a5a00;
+  font-size: 11px;
+  font-style: italic;
+  cursor: default;
+}
+
+.stream-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  font-size: 10px;
+  font-family: monospace;
+  flex-wrap: wrap;
+}
+
+.stream-seq {
+  color: #888;
+  background: #f0f0f0;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.stream-ledger {
+  color: #2a5a8a;
+  background: #ddeeff;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.stream-cursor {
+  padding: 1px 4px;
+  border-radius: 3px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cursor-ok {
+  color: #1a7431;
+  background: #d7f5dd;
+}
+
+.cursor-missing {
+  color: #9c1c1c;
+  background: #fbdada;
+  font-weight: 600;
+}
+
+.cursor-duplicate {
+  color: #7a4b00;
+  background: #fff3cd;
+  font-weight: 600;
+}
+
+.stream-out-of-order {
+  color: #7a4b00;
+  background: #fff3cd;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+}
