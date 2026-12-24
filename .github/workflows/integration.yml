@@ -1,0 +1,77 @@
+# Integration test CI job: Redis + mock Soroban RPC (#454)
+#
+# Runs tests/integration/redis-rpc.test.ts against service containers
+# (Redis and MockServer) spun up as GitHub Actions services.
+#
+# Triggers:
+#   - push / PR to main or develop (same gates as ci.yml)
+#   - manual dispatch (workflow_dispatch)
+
+name: Integration Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  integration:
+    name: Redis + Mock RPC integration
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
+
+      mock-rpc:
+        image: mockserver/mockserver:5.15.0
+        ports:
+          - 1080:1080
+        env:
+          MOCKSERVER_LOG_LEVEL: "WARN"
+          MOCKSERVER_SERVER_PORT: "1080"
+        options: >-
+          --health-cmd "curl -sf http://localhost:1080/mockserver/status || exit 1"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Load mock RPC expectations
+        # Push the fixture expectations into MockServer over its REST API
+        # so the service responds to Soroban RPC methods from the first request.
+        run: |
+          curl -sf -X PUT http://localhost:1080/mockserver/expectation \
+            -H "Content-Type: application/json" \
+            -d @tests/integration/fixtures/mock-rpc-expectations.json
+          echo "Mock RPC expectations loaded."
+
+      - name: Run integration tests
+        run: npm run test:integration
+        env:
+          RUN_INTEGRATION: "1"
+          REDIS_URL: "redis://localhost:6379"
+          MOCK_RPC_URL: "http://localhost:1080"
+          NODE_OPTIONS: "--max-old-space-size=4096"

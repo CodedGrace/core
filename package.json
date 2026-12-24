@@ -86,6 +86,7 @@
     "test:e2e:framework": "vitest run src/tests/e2e/",
     "test:watch": "vitest",
     "test:stress": "vitest --run tests/stress/concurrent.test.ts --reporter=verbose",
+    "test:integration": "vitest --run --config vitest.config.integration.ts --reporter=verbose",
     "bench": "vitest bench",
     "lint": "eslint src --ext .ts",
     "clean": "rimraf dist",
