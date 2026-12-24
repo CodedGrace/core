@@ -50,3 +50,23 @@ npm audit --json > audit-advisory-report.json
 # Human-readable full report
 npm audit
 ```
+
+## Pull request dependency review
+
+Enable the GitHub dependency graph for this public repository. The read-only
+Dependency review workflow compares the PR base and head via GitHub's API.
+It needs network access to GitHub and runs no package scripts. Inspect its
+job summary for affected versions and advisory links, then upgrade or remove
+the flagged dependency and commit the updated manifest and lockfile.
+
+A new high or critical advisory on an added dependency version blocks review
+in any scope, including development and unknown. A moderate advisory or an
+unchanged vulnerable version does not block this comparison. The separate
+full audit above can still fail on historical vulnerabilities. API errors
+fail review and should be investigated before retrying.
+
+Review license changes manually against the project's MIT distribution
+terms. There is no license denylist or advisory exemption by default.
+Any temporary exception requires a reviewed change to the action's
+`allow-ghsas` with the advisory ID, rationale, owner and expiry in a nearby
+comment. Remove it when the fix ships or the exception expires.
