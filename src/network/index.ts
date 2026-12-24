@@ -229,3 +229,7 @@ export type {
 // ─── Request Deduplication (#76) ─────────────────────────────────────────────
 export { createRequestDeduplicator } from "./requestDedup";
 export type { DedupConfig, RequestDeduplicator } from "./requestDedup";
+
+// ─── Provider error classification (#387) ─────────────────────────────────
+export { classifyProviderError, isRetryableProviderError } from "./retryClassifier";
+export type { ClassifiedProviderError, ProviderErrorCategory } from "./retryClassifier";
