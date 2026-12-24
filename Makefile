@@ -1,20 +1,49 @@
-.PHONY: test-integration test-integration-down help
+# Makefile for sorokit-core
+#
+# Targets
+#   make test-integration   Bring up Redis + mock RPC, run integration tests,
+#                           then tear down services (#454).
+#   make integration-up     Start services only (useful for iterating locally).
+#   make integration-down   Stop and remove service containers.
 
-## test-integration: Start Redis + mock RPC, run integration tests, then tear down.
-##   Requires Docker and docker compose v2.
-##   Usage: make test-integration
-test-integration:
-	docker compose --profile integration up -d --wait
-	REDIS_URL=redis://localhost:6379 \
-	  RPC_MOCK_URL=http://localhost:1080 \
-	  RUN_INTEGRATION=true \
-	  yarn test --reporter=verbose --testPathPattern='integration' || \
-	  (docker compose --profile integration down && exit 1)
-	docker compose --profile integration down
+COMPOSE_FILE := docker-compose.integration.yml
+COMPOSE      := docker compose -f $(COMPOSE_FILE)
 
-## test-integration-down: Stop and remove integration service containers.
-test-integration-down:
-	docker compose --profile integration down
+# ── Integration test profile (#454) ──────────────────────────────────────────
 
-help:
-	@grep -E '^##' Makefile | sed 's/^## //'
+.PHONY: integration-up
+integration-up:
+	$(COMPOSE) up -d
+	@echo "Waiting for services to become healthy..."
+	$(COMPOSE) wait redis mock-rpc 2>/dev/null || \
+		(sleep 10 && echo "Services should be ready now.")
+
+.PHONY: integration-down
+integration-down:
+	$(COMPOSE) down --remove-orphans
+
+.PHONY: test-integration
+test-integration: integration-up
+	@echo "Running Redis + mock RPC integration tests..."
+	RUN_INTEGRATION=1 npm run test:integration; \
+	EXIT_CODE=$$?; \
+	$(COMPOSE) down --remove-orphans; \
+	exit $$EXIT_CODE
+
+# ── Convenience wrappers for existing npm scripts ─────────────────────────────
+
+.PHONY: test
+test:
+	npm run test
+
+.PHONY: build
+build:
+	npm run build
+
+.PHONY: lint
+lint:
+	npm run lint
+
+.PHONY: typecheck
+typecheck:
+	npm run typecheck
