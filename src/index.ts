@@ -1868,6 +1868,7 @@ export type {
   DiagnosticHealthStatus,
   DiagnosticCheckId,
   DiagnosticCheckResult,
+  DiagnosticFailureCategory,
   SdkHealthReport,
   DiagnosticsReport,
   SafeDiagnosticsExport,

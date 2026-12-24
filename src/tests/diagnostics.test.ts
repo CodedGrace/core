@@ -205,6 +205,41 @@ describe("checkSorobanRpcConnectivity", () => {
     expect(result.issues[0]).toContain("socket hang up");
   });
 
+  it("classifies connection failures and preserves their cause", async () => {
+    const cause = new Error("connect ECONNREFUSED 127.0.0.1:443");
+    const result = await checkSorobanRpcConnectivity(RPC, {
+      fetchFn: vi.fn(async () => {
+        throw cause;
+      }) as unknown as typeof fetch,
+    });
+
+    expect(result.failureCategory).toBe("connection");
+    expect(result.cause).toBe(cause);
+  });
+
+  it("classifies TLS failures without exposing authorization headers", async () => {
+    const cause = new Error(
+      "self signed certificate; Authorization: Bearer secret-token",
+    );
+    const result = await checkSorobanRpcConnectivity(RPC, {
+      fetchFn: vi.fn(async () => {
+        throw cause;
+      }) as unknown as typeof fetch,
+    });
+
+    expect(result.failureCategory).toBe("tls");
+    expect(result.cause).toBe(cause);
+    expect(JSON.stringify(result)).not.toContain("Authorization");
+  });
+
+  it("classifies non-OK RPC responses as upstream RPC failures", async () => {
+    const result = await checkSorobanRpcConnectivity(RPC, {
+      fetchFn: errorFetch(502),
+    });
+
+    expect(result.failureCategory).toBe("upstream-rpc");
+  });
+
   it("reports degraded for a slow node", async () => {
     const result = await checkSorobanRpcConnectivity(RPC, {
       fetchFn: okFetch(60),

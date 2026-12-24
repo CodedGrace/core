@@ -36,6 +36,13 @@ A typical transaction flows from a typed input to a validated unsigned XDR, then
 
 Public functions return `SorokitResult<T>` instead of throwing. The success branch contains `data`; the error branch contains an error code, message, and optional cause. Callers should use `result.status` or the `isOk` and `isErr` guards. Error codes are stable control-flow signals; messages are for display and diagnostics.
 
+Endpoint diagnostics classify transport failures as `connection` or `tls`,
+and non-OK RPC responses as `upstream-rpc`. A failed check exposes its original
+cause through `cause`; issue text is sanitized and never includes
+authorization headers. Use `checkSorobanRpcConnectivity` or
+`checkHorizonConnectivity` with a mocked `fetchFn` for deterministic server
+diagnostics.
+
 ```ts
 const result = await buildPaymentTransaction(...);
 if (result.status === "error") {
