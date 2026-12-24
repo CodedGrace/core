@@ -74,6 +74,7 @@ export enum SorokitErrorCode {
   ACCOUNT_NOT_FOUND = "ACCOUNT_NOT_FOUND",
   ACCOUNT_FETCH_FAILED = "ACCOUNT_FETCH_FAILED",
   TX_BUILD_FAILED = "TX_BUILD_FAILED",
+  BATCH_INVOCATION_FAILED = "BATCH_INVOCATION_FAILED",
   TX_SIMULATE_FAILED = "TX_SIMULATE_FAILED",
   TX_SUBMIT_FAILED = "TX_SUBMIT_FAILED",
   INVALID_TRANSACTION = "INVALID_TRANSACTION",
@@ -174,6 +175,7 @@ export function classifyError(code: SorokitErrorCode): SorokitErrorCategory {
   if (code.startsWith("WALLET")) return SorokitErrorCategory.WALLET;
   if (
     code === SorokitErrorCode.INVALID_TRANSACTION ||
+    code === SorokitErrorCode.BATCH_INVOCATION_FAILED ||
     code.startsWith("TX_") ||
     code.startsWith("ROUTER_")
   )

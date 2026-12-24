@@ -68,7 +68,10 @@ export type {
 export { executeContract } from "./executeContract";
 export { invokeContract } from "./invokeContract";
 export type { InvokeContractOptions } from "./invokeContract";
-export { invokeBatchContracts } from "./invokeBatchContracts";
+export {
+  invokeBatchContracts,
+  summarizeBatchContractResults,
+} from "./invokeBatchContracts";
 export {
   andEventFilters,
   calculateRate,
@@ -309,6 +312,9 @@ export type {
   SimulateTransactionResult,
   BatchContractInvocation,
   BatchContractResult,
+  BatchContractCallError,
+  BatchContractFailureStage,
+  BatchContractSummary,
   DecodedContractEvent,
   StreamContractEventsOptions,
   EventIndexFilter,
