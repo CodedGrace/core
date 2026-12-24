@@ -1,0 +1,10 @@
+{
+  "contractId": "CABC1234567890ABCDEF",
+  "version": "1.1.0",
+  "functions": [
+    { "name": "transfer", "params": ["address", "u128"], "returns": "void" },
+    { "name": "balance",  "params": ["address"],         "returns": "u128"  },
+    { "name": "approve",  "params": ["address", "u128"], "returns": "void"  },
+    { "name": "allowance","params": ["address", "address"], "returns": "u128" }
+  ]
+}

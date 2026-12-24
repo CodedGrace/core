@@ -1,0 +1,98 @@
+name: Contract Spec Drift
+
+# Checks for breaking changes in committed contract spec files.
+#
+# To use this workflow, commit a baseline spec JSON file alongside your
+# generated contract client. The workflow compares the baseline against
+# a candidate spec committed in the same PR (or in fixtures/).
+#
+# The check is offline — it does not contact any RPC endpoint.
+# See scripts/check-contract-spec-drift.mjs for the full usage guide.
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "src/soroban/contractSpecCompatibility.ts"
+      - "fixtures/contract-specs/**"
+      - "scripts/check-contract-spec-drift.mjs"
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "src/soroban/contractSpecCompatibility.ts"
+      - "fixtures/contract-specs/**"
+      - "scripts/check-contract-spec-drift.mjs"
+
+concurrency:
+  group: spec-drift-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  spec-drift:
+    name: Contract spec drift detection
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check contract spec drift (unit spec comparison)
+        run: node scripts/check-contract-spec-drift.mjs
+            fixtures/contract-specs/baseline.json
+            fixtures/contract-specs/candidate.json
+        # This step is only meaningful when both fixture files exist.
+        # Remove 'continue-on-error' once fixtures are committed.
+        continue-on-error: true
+
+      - name: Run contractSpecCompatibility tests
+        run: npx vitest --run src/soroban/contractSpecCompatibility.test.ts
+
+  spec-drift-library:
+    name: Contract spec compatibility library tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Run spec compatibility tests
+        run: npx vitest --run src/soroban/contractSpecCompatibility.test.ts --reporter=verbose

@@ -97,7 +97,8 @@
     "analyze:unused": "node scripts/analyzeUnused.js",
     "analyze:bundle": "node scripts/analyze-bundle.js",
     "i18n:extract": "node scripts/extract-i18n.mjs",
-    "i18n:check": "node scripts/extract-i18n.mjs"
+    "i18n:check": "node scripts/extract-i18n.mjs",
+    "check:spec-drift": "node scripts/check-contract-spec-drift.mjs"
   },
   "keywords": [
     "stellar",
