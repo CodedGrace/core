@@ -23,6 +23,8 @@ import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isTimeoutError, toMessage } from "../../shared";
 import type { SignTransactionInput } from "../types";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 /** How the consumer's transport reached the device. Informational only — sorokit-core never opens transports itself. */
 export type LedgerTransportKind = "usb" | "bluetooth" | "webusb";
@@ -56,6 +58,13 @@ export interface LedgerStellarApp {
 export interface LedgerConnectOptions {
   /** Which physical transport the consumer opened the app over. Defaults to "usb". */
   transportKind?: LedgerTransportKind;
+  /**
+   * Concurrency policy for device signing prompts (#279). A Ledger device
+   * confirms one request at a time, so signing requests are serialized per
+   * session by default; `{ mode: "busy" }` rejects concurrent requests with
+   * `WALLET_SIGN_BUSY` instead of queueing them.
+   */
+  signingQueue?: SigningPromptQueueConfig;
 }
 
 /** A Ledger account derived at a given SEP-0005 BIP32 index. */
@@ -84,11 +93,25 @@ export class LedgerSession {
   readonly provider = "LEDGER";
   readonly transportKind: LedgerTransportKind;
 
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every LedgerSession — the device confirms one request at a time
+   * (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
   constructor(
     private readonly app: LedgerStellarApp,
     transportKind: LedgerTransportKind = "usb",
+    signingQueueConfig?: SigningPromptQueueConfig,
   ) {
     this.transportKind = transportKind;
+    this._signingQueue = getSharedSigningPromptQueue("LEDGER", signingQueueConfig);
+  }
+
+  /** Snapshot of the shared Ledger signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 
   /**
@@ -122,6 +145,16 @@ export class LedgerSession {
    * account at `accountIndex`); defaults to index 0.
    */
   async signTransaction(
+    input: SignTransactionInput & { accountIndex?: number },
+  ): Promise<SorokitResult<string>> {
+    return this._signingQueue.run(
+      "Ledger",
+      () => this._performSignTransaction(input),
+      { signal: input.signal },
+    );
+  }
+
+  private async _performSignTransaction(
     input: SignTransactionInput & { accountIndex?: number },
   ): Promise<SorokitResult<string>> {
     const accountIndex = input.accountIndex ?? 0;
@@ -198,6 +231,13 @@ export class LedgerSession {
    * returns WALLET_SIGN_FAILED when unsupported.
    */
   async signMessage(message: string, accountIndex = 0): Promise<SorokitResult<string>> {
+    return this._signingQueue.run(
+      "Ledger",
+      () => this._performSignMessage(message, accountIndex),
+    );
+  }
+
+  private async _performSignMessage(message: string, accountIndex = 0): Promise<SorokitResult<string>> {
     if (typeof this.app.signHash !== "function") {
       return err(
         SorokitErrorCode.WALLET_SIGN_FAILED,
@@ -266,7 +306,7 @@ export async function connectLedger(
 ): Promise<SorokitResult<LedgerSession>> {
   try {
     const app = await openApp();
-    return ok(new LedgerSession(app, options?.transportKind ?? "usb"));
+    return ok(new LedgerSession(app, options?.transportKind ?? "usb", options?.signingQueue));
   } catch (cause) {
     return err(SorokitErrorCode.WALLET_NOT_FOUND, describeLedgerFailure("connection", cause), cause);
   }

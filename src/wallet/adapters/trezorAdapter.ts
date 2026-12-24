@@ -27,6 +27,8 @@ import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isTimeoutError, toMessage } from "../../shared";
 import type { SignTransactionInput } from "../types";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 /** How Trezor Connect reached the device. Informational only — sorokit-core never opens transports itself. */
 export type TrezorTransportKind = "usb" | "webusb" | "bridge";
@@ -73,6 +75,13 @@ export interface TrezorStellarApi {
 export interface TrezorConnectOptions {
   /** Which physical transport Trezor Connect was configured to use. Defaults to "bridge". */
   transportKind?: TrezorTransportKind;
+  /**
+   * Concurrency policy for device signing prompts (#279). A Trezor device
+   * confirms one request at a time, so signing requests are serialized per
+   * session by default; `{ mode: "busy" }` rejects concurrent requests with
+   * `WALLET_SIGN_BUSY` instead of queueing them.
+   */
+  signingQueue?: SigningPromptQueueConfig;
 }
 
 /** A Trezor account derived at a given SEP-0005 BIP32 index. */
@@ -119,11 +128,25 @@ export class TrezorSession {
   readonly provider = "TREZOR";
   readonly transportKind: TrezorTransportKind;
 
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every TrezorSession — the device confirms one request at a time
+   * (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
   constructor(
     private readonly api: TrezorStellarApi,
     transportKind: TrezorTransportKind = "bridge",
+    signingQueueConfig?: SigningPromptQueueConfig,
   ) {
     this.transportKind = transportKind;
+    this._signingQueue = getSharedSigningPromptQueue("TREZOR", signingQueueConfig);
+  }
+
+  /** Snapshot of the shared Trezor signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 
   /**
@@ -157,6 +180,16 @@ export class TrezorSession {
    * account at `accountIndex`); defaults to index 0.
    */
   async signTransaction(
+    input: SignTransactionInput & { accountIndex?: number },
+  ): Promise<SorokitResult<string>> {
+    return this._signingQueue.run(
+      "Trezor",
+      () => this._performSignTransaction(input),
+      { signal: input.signal },
+    );
+  }
+
+  private async _performSignTransaction(
     input: SignTransactionInput & { accountIndex?: number },
   ): Promise<SorokitResult<string>> {
     const accountIndex = input.accountIndex ?? 0;
@@ -216,6 +249,13 @@ export class TrezorSession {
    * returns WALLET_SIGN_FAILED when unsupported.
    */
   async signMessage(message: string, accountIndex = 0): Promise<SorokitResult<string>> {
+    return this._signingQueue.run(
+      "Trezor",
+      () => this._performSignMessage(message, accountIndex),
+    );
+  }
+
+  private async _performSignMessage(message: string, accountIndex = 0): Promise<SorokitResult<string>> {
     if (typeof this.api.signHash !== "function") {
       return err(
         SorokitErrorCode.WALLET_SIGN_FAILED,
@@ -295,7 +335,7 @@ export async function connectTrezor(
 ): Promise<SorokitResult<TrezorSession>> {
   try {
     const api = await openApi();
-    return ok(new TrezorSession(api, options?.transportKind ?? "bridge"));
+    return ok(new TrezorSession(api, options?.transportKind ?? "bridge", options?.signingQueue));
   } catch (cause) {
     return err(SorokitErrorCode.WALLET_NOT_FOUND, describeTrezorFailure("connection", cause), cause);
   }

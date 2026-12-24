@@ -137,6 +137,10 @@ async function performSignTransaction(
  * Sign a transaction XDR using the provided wallet adapter.
  *
  * Supports optional signing rate limiting and execution history recording.
+ * Concurrent calls are safe: the adapter serializes wallet signing prompts in
+ * FIFO order (or refuses concurrency with WALLET_SIGN_BUSY) — see
+ * docs/signing-concurrency.md. `input.signal` cancels a request while it is
+ * still queued behind another prompt.
  *
  * @param adapter      - Wallet adapter to sign with.
  * @param input        - Transaction XDR and network passphrase.

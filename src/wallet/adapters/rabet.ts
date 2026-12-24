@@ -4,6 +4,8 @@ import type { WalletAdapter, SignTransactionInput, SWKInstance } from "../types"
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isUserRejection } from "../../shared";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 /** The API injected by the Rabet extension. No package import is required. */
 export interface RabetProvider {
@@ -42,7 +44,19 @@ function failure<T>(
 export class RabetAdapter implements WalletAdapter {
   readonly walletType = WalletType.RABET;
 
-  constructor(private readonly provider?: RabetProvider | SWKInstance) {}
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every RabetAdapter instance — the Rabet extension shows one prompt
+   * at a time (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
+  constructor(
+    private readonly provider?: RabetProvider | SWKInstance,
+    signingQueueConfig?: SigningPromptQueueConfig,
+  ) {
+    this._signingQueue = getSharedSigningPromptQueue(WalletType.RABET, signingQueueConfig);
+  }
 
   private resolveProvider(): RabetProvider | SWKInstance | undefined {
     if (this.provider) return this.provider;
@@ -104,6 +118,22 @@ export class RabetAdapter implements WalletAdapter {
     try {
       const provider = this.resolveProvider();
       if (!provider) return this.unavailable();
+      // Serialize against other signing prompts for the same extension (#279).
+      return await this._signingQueue.run(
+        "Rabet",
+        () => this._signWithProvider(provider, input),
+        { signal: input.signal },
+      );
+    } catch (cause) {
+      return failure("signing", cause);
+    }
+  }
+
+  private async _signWithProvider(
+    provider: RabetProvider | SWKInstance,
+    input: SignTransactionInput,
+  ): Promise<SorokitResult<string>> {
+    try {
       let signedXdr: unknown;
       if ("getAddress" in provider) {
         const result = await provider.signTransaction(input.transactionXdr, {
@@ -131,6 +161,11 @@ export class RabetAdapter implements WalletAdapter {
     } catch (cause) {
       return failure("signing", cause);
     }
+  }
+
+  /** Snapshot of the shared Rabet signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 
   private unavailable<T>(): SorokitResult<T> {

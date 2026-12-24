@@ -49,7 +49,10 @@ Developers need to distinguish 5 operational failure domains to select the appro
 │                          │ INVALID_ADDRESS             │ Fix inputs.   │
 ├──────────────────────────┼─────────────────────────────┼───────────────┤
 │ 2. Wallet Rejection      │ WALLET_SIGN_REJECTED,       │ Do NOT retry. │
-│                          │ WALLET_NOT_CONNECTED        │ Prompt user.  │
+│                          │ WALLET_NOT_CONNECTED,       │ Prompt user.  │
+│                          │ WALLET_SIGN_BUSY,           │ Or wait for / │
+│                          │ WALLET_SIGN_CANCELLED       │ re-issue the  │
+│                          │                            │ request.      │
 ├──────────────────────────┼─────────────────────────────┼───────────────┤
 │ 3. Network Failure       │ NETWORK_ERROR, RATE_LIMITED │ Safe to retry │
 │                          │ SERVICE_UNAVAILABLE         │ with backoff. │
@@ -84,7 +87,7 @@ if (result.status === "error" && isInvalidInputError(result.error)) {
 
 ### 2. Wallet Rejection (`wallet_rejection`)
 
-* **Stable Type Names**: `SorokitErrorCategory.WALLET`, `SorokitErrorCode.WALLET_SIGN_REJECTED`, `SorokitErrorCode.WALLET_NOT_CONNECTED`, `SorokitErrorCode.WALLET_CONNECT_FAILED`.
+* **Stable Type Names**: `SorokitErrorCategory.WALLET`, `SorokitErrorCode.WALLET_SIGN_REJECTED`, `SorokitErrorCode.WALLET_NOT_CONNECTED`, `SorokitErrorCode.WALLET_CONNECT_FAILED`, `SorokitErrorCode.WALLET_SIGN_BUSY`, `SorokitErrorCode.WALLET_SIGN_CANCELLED` (see [Concurrent Signing Prompts](signing-concurrency.md)).
 * **Causes**: User actively declined to sign in their browser extension (e.g. Freighter, Lobstr), dismissed the modal, or the wallet was locked/disconnected.
 * **Safe Recovery Suggestion**: **Non-retryable**. Do not trigger another signature prompt in a loop. Display a clear notification that the signature request was canceled and let the user initiate the action again when ready.
 
