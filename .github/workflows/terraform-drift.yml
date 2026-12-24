@@ -1,0 +1,71 @@
+name: Terraform Drift Detection
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/terraform/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "deploy/terraform/**"
+  schedule:
+    # Daily drift check at 06:00 UTC
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # Required for OIDC token issuance
+
+jobs:
+  terraform:
+    name: Terraform Plan (OIDC)
+    runs-on: ubuntu-latest
+    environment: staging
+    defaults:
+      run:
+        working-directory: deploy/terraform
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.6"
+
+      # Authenticate via GitHub OIDC – no static credentials stored anywhere.
+      # The role ARN is a non-sensitive configuration value, not a secret.
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        id: plan
+        run: terraform plan -input=false -out=tfplan
+        continue-on-error: false
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ github.run_number }}
+          path: deploy/terraform/tfplan
+          retention-days: 7
+
+      # Apply only on direct pushes to main (not PRs).
+      - name: Terraform Apply
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: terraform apply -input=false tfplan
