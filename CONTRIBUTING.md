@@ -112,6 +112,25 @@ The job never modifies files in the workspace — it only reads them. A cache mi
 
 ## CI Workflow Security
 
+### Fork Safety and E2E Tests
+
+The repository separates credential-free checks from privileged jobs so fork contributors can run the full safe suite without touching secrets.
+
+**`e2e.yml`** contains two jobs:
+
+| Job | Trigger | Secrets | Who can run |
+|---|---|---|---|
+| `safe-e2e` | All PRs (including forks) + push | None | Everyone |
+| `privileged-e2e` | `push` to main/develop + `workflow_dispatch` only | `STELLAR_TESTNET_SOURCE_SECRET` | Maintainers (internal pushes) |
+
+`safe-e2e` creates throwaway Stellar testnet accounts via the public Friendbot API (`https://friendbot.stellar.org`). No secrets are needed. Any contributor from any fork can run it.
+
+`privileged-e2e` never triggers on a `pull_request` event, so GitHub does not expose repository secrets to it during fork PR runs. The job checks that `STELLAR_TESTNET_SOURCE_SECRET` is non-empty before running and fails explicitly if the secret is absent — it does not silently succeed against an empty value.
+
+Both jobs write a step summary at the end so skipped coverage is visible in the workflow log rather than silently absent.
+
+**Network assumptions:** both jobs require outbound HTTPS to `horizon-testnet.stellar.org` and `friendbot.stellar.org`. These are Stellar Foundation public services and are available from GitHub Actions runners without allowlisting.
+
 ### Token Permissions
 
 All CI jobs run with the least-privilege token model:
