@@ -673,3 +673,14 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+// ─── Authorization entry inspection (#319 guide) ──────────────────────────────
+export {
+  inspectAuthEntry,
+  diagnoseAuthorizationFailure,
+} from "./authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+} from "./authEntryInspector";

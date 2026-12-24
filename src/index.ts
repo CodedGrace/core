@@ -915,6 +915,17 @@ export type {
   SafeSimulationResult,
   SimulateContractSafeOptions,
 } from "./soroban/simulateContractSafe";
+
+// ─── Soroban authorization entry inspection (#319 guide) ─────────────────────
+export {
+  inspectAuthEntry,
+  diagnoseAuthorizationFailure,
+} from "./soroban/authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+} from "./soroban/authEntryInspector";
 export {
   decodeAbiValue,
   decodeContractValue,
