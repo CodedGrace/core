@@ -615,6 +615,8 @@ export type {
   StreamEventListener,
   StreamEventUnsubscribe,
 } from "./streaming/streamEventEmitter";
+export { BoundedIngestionQueue, createBoundedIngestionQueue, QueueFullError } from "./streaming/boundedIngestionQueue";
+export type { BoundedQueueConfig, QueuedEvent, OverflowStrategy } from "./streaming/boundedIngestionQueue";
 export { streamTransactions } from "./transaction/streamTransactions";
 export {
   streamTransactionsSSE,
