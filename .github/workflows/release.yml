@@ -9,8 +9,7 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 permissions:
-  contents: write   # create GitHub release
-  id-token: write   # OIDC token for provenance attestation
+  contents: read
 
 jobs:
   # ── 1. Validate tag ────────────────────────────────────────────────────────
@@ -24,7 +23,7 @@ jobs:
         id: parse
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Tag '$TAG' does not match v<major>.<minor>.<patch>"
             exit 1
           fi
@@ -38,9 +37,7 @@ jobs:
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
           TAG_VERSION="${{ steps.parse.outputs.version }}"
-          # Strip pre-release suffix for comparison (e.g. 1.2.3-beta.1 -> 1.2.3)
-          BASE_TAG_VERSION="${TAG_VERSION%%-*}"
-          if [[ "$PKG_VERSION" != "$TAG_VERSION" && "$PKG_VERSION" != "$BASE_TAG_VERSION" ]]; then
+          if [[ "$PKG_VERSION" != "$TAG_VERSION" ]]; then
             echo "::error::package.json version ($PKG_VERSION) does not match tag version ($TAG_VERSION)"
             exit 1
           fi
@@ -60,27 +57,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps --no-fund
+        run: corepack yarn install --immutable
 
       - name: Typecheck
-        run: npm run typecheck
+        run: corepack yarn typecheck
 
       - name: Lint
-        run: npm run lint
+        run: corepack yarn lint
 
       - name: Test
-        run: npm run test
+        run: corepack yarn test
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
 
       - name: Build
-        run: npm run build
+        run: corepack yarn build
 
       - name: Check bundle size
-        run: npm run size:check --if-present
+        run: corepack yarn size:check
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
@@ -110,10 +107,47 @@ jobs:
         with:
           subject-path: dist/**/*.{js,mjs,cjs,d.ts}
 
+  publish:
+    name: Publish to npm with OIDC
+    if: github.repository == 'neche-alt/core'
+    needs: [validate-tag, build-and-test, provenance]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ needs.validate-tag.outputs.version }}
+          path: dist/
+      - name: Check publisher configuration and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ACTIONS_ID_TOKEN_REQUEST_URL:?Missing GitHub OIDC permission}"
+          : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?Missing GitHub OIDC token request capability}"
+          if [[ -n "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}" ]]; then
+            echo "::error::Remove static npm credentials before publishing"
+            exit 1
+          fi
+          channel=latest
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then channel=next; fi
+          args=(--ignore-scripts --access public --tag "$channel" --registry=https://registry.npmjs.org/)
+          npm publish --dry-run "${args[@]}"
+          npm publish "${args[@]}"
+
   # ── 4. GitHub Release ──────────────────────────────────────────────────────
   release:
     name: Create GitHub release
-    needs: [validate-tag, build-and-test, provenance]
+    needs: [validate-tag, publish]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

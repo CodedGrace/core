@@ -1,5 +1,6 @@
 {
   "name": "sorokit-core",
+  "repository": "git+https://github.com/neche-alt/core.git",
   "version": "0.1.0",
   "description": "Framework-agnostic TypeScript SDK for Stellar wallet connection, transactions, and Soroban contract interaction",
   "main": "./dist/index.js",

@@ -141,13 +141,24 @@ All CI jobs run with the least-privilege token model:
 
 ### Publishing Credentials
 
-Publishing secrets (`NPM_TOKEN`) live only in `release.yml`, which triggers
-exclusively on version tag pushes — never on `pull_request` events.
+Protect version tags and allow only reviewed commits. In npm settings for
+`sorokit-core`, add a GitHub Actions trusted publisher for owner `neche-alt`,
+repository `core`, workflow `release.yml`, with no environment. Enable direct
+publishing. Remove legacy automation credentials after migration.
 
-This means:
-- Fork pull requests **cannot** access release secrets.
-- A compromised dependency in a test step cannot exfiltrate publish credentials.
-- The publish job is the only job that requests `contents: write` and `id-token: write`.
+On GitHub-hosted runners, Node 22 and Corepack use the locked Yarn build.
+Only the attestation and npm jobs request OIDC. Only the GitHub release job
+can write repository contents. The isolated publisher uses Node 24.11.1
+with its bundled npm CLI for registry OIDC, without install or lifecycle
+scripts. It needs GitHub OIDC and public npm network access.
+
+Push a tag matching the complete package version. Prereleases use `next`.
+The job checks identity availability and dry-runs the package before upload.
+Only the actual publish verifies npm trust. Failures block GitHub release
+creation. Check the registry version before retrying a partial release.
+There is no automatic token fallback. For initial package creation, an
+authorized maintainer can publish interactively with 2FA before configuring
+trust. Never commit credentials or pass them to PR workflows.
 
 ## Pull Request Guidelines
 
