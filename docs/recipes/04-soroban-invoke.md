@@ -294,3 +294,4 @@ client.soroban.prepare.mockResolvedValueOnce({
 - [Contract deployment](./14-contract-deployment.md) — deploy a contract before invoking it
 - [DEX atomic swap](./03-dex-atomic-swap.md) — invoke a DEX contract atomically
 - [Soroban docs](https://developers.stellar.org/docs/smart-contracts) — contract interface reference
+- [Soroban error recovery matrix](../soroban-error-recovery.md) — recovery actions for simulation, auth, resource, and expiration failures
