@@ -248,3 +248,77 @@ describe("LocalStorageCursorStore storage validation", () => {
     expect(Array.from(entries.keys())).toStrictEqual(["unrelated"]);
   });
 });
+
+describe("recovery and duplicate-event deduplication", () => {
+  /**
+   * Simulates the disconnect/reconnect scenario described in
+   * docs/event-cursor-recovery.md: a consumer processes some events, crashes
+   * before saving the cursor for the last one, then reconnects and receives
+   * an overlapping batch. Each event must appear in the processed list exactly
+   * once.
+   */
+  it("skips already-processed IDs after a disconnect and reconnect", async () => {
+    const cursorStore = new MemoryCursorStore();
+    const dedup = new PersistentEventDeduplicationStore();
+    const processed: string[] = [];
+
+    async function handle(id: string, cursor: string): Promise<void> {
+      if (await dedup.has(id)) return;
+      processed.push(id);
+      await dedup.add(id);
+      await cursorStore.save("stream", cursor);
+    }
+
+    // First run: E1 and E2 fully processed; E3 crashes before cursor save.
+    await handle("E1", "cursor:E1");
+    await handle("E2", "cursor:E2");
+    // Simulate crash: E3 is not dedup'd and cursor stays at E2.
+    // (We simply do not call handle("E3", …) for the first run.)
+
+    // Reconnect: server replays from cursor:E2, delivering E2, E3, E4.
+    await handle("E2", "cursor:E2"); // duplicate — must be skipped
+    await handle("E3", "cursor:E3"); // first time seen — must be processed
+    await handle("E4", "cursor:E4"); // new — must be processed
+
+    expect(processed).toStrictEqual(["E1", "E2", "E3", "E4"]);
+    expect(await cursorStore.load("stream")).toBe("cursor:E4");
+  });
+
+  it("processes a new event ID not seen in a prior session", async () => {
+    const dedup = new PersistentEventDeduplicationStore();
+    const processed: string[] = [];
+
+    async function handle(id: string): Promise<void> {
+      if (await dedup.has(id)) return;
+      processed.push(id);
+      await dedup.add(id);
+    }
+
+    // Seed dedup as though E1 and E2 were processed in a prior run.
+    await dedup.add("E1");
+    await dedup.add("E2");
+
+    // Reconnect batch: E1 and E2 are replayed, E3 is new.
+    await handle("E1");
+    await handle("E2");
+    await handle("E3");
+
+    expect(processed).toStrictEqual(["E3"]);
+  });
+
+  it("has() returns false before add() and true after", async () => {
+    const dedup = new PersistentEventDeduplicationStore();
+    expect(await dedup.has("X")).toBe(false);
+    await dedup.add("X");
+    expect(await dedup.has("X")).toBe(true);
+    expect(await dedup.has("Y")).toBe(false);
+  });
+
+  it("clear() resets tracked IDs so previously-seen events are treated as new", async () => {
+    const dedup = new PersistentEventDeduplicationStore();
+    await dedup.add("E1");
+    expect(await dedup.has("E1")).toBe(true);
+    await dedup.clear();
+    expect(await dedup.has("E1")).toBe(false);
+  });
+});
