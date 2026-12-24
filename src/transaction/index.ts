@@ -332,6 +332,20 @@ export {
   resolveNetworkBaseFee,
 } from "./feePolicy";
 export {
+  formatFeeEstimatePresentation,
+  formatStroopsToExactXlm,
+  DEFAULT_LARGE_FEE_WARNING_STROOPS,
+  STROOPS_PER_XLM_BIGINT,
+} from "./feePresentation";
+export type {
+  FeeChargeKind,
+  FeeUncertaintyLevel,
+  FeePresentationInput,
+  FeeUncertaintyInfo,
+  FeeDevtoolsSummary,
+  FormattedFeePresentation,
+} from "./feePresentation";
+export {
   findSwapPath,
   buildPathPaymentTransaction,
   describeRouterSwapFailure,
