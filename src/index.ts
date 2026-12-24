@@ -574,6 +574,20 @@ export {
   DEFAULT_PRIORITY_MULTIPLIERS,
 } from "./transaction/estimateFee";
 export {
+  formatFeeEstimatePresentation,
+  formatStroopsToExactXlm,
+  DEFAULT_LARGE_FEE_WARNING_STROOPS,
+  STROOPS_PER_XLM_BIGINT,
+} from "./transaction/feePresentation";
+export type {
+  FeeChargeKind,
+  FeeUncertaintyLevel,
+  FeePresentationInput,
+  FeeUncertaintyInfo,
+  FeeDevtoolsSummary,
+  FormattedFeePresentation,
+} from "./transaction/feePresentation";
+export {
   findSwapPath,
   buildPathPaymentTransaction,
   describeRouterSwapFailure,

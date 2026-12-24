@@ -17,8 +17,11 @@ Poll source → Aggregate → Subscribe → Render metrics + recent txs
 
 | File | Purpose |
 |---|---|
+| `fee-panel.ts` | Reactive fee tier panel with units (`stroops`/`XLM`), network label, estimate uncertainty, and surge warnings |
 | `react-dashboard.example.tsx` | Full React component with inline responsive styles |
 | `responsive-layout.test.ts` | Layout token audit — verifies overflow prevention at all viewport sizes |
+
+See [docs/fee-estimate-presentation.md](../../docs/fee-estimate-presentation.md) for fee estimate units, network context, and uncertainty presentation guidance.
 
 ## Responsive layout
 

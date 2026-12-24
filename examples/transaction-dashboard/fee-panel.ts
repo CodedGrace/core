@@ -36,6 +36,11 @@ import {
   type FeeForecastResult,
 } from "../../src/transaction/feeForecast";
 import type { FeeObservation } from "../../src/transaction/feeForecast";
+import {
+  formatFeeEstimatePresentation,
+  formatStroopsToExactXlm,
+  type FormattedFeePresentation,
+} from "../../src";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,6 +77,14 @@ export interface FeePanelSnapshot {
    * Optional surge warning message. Non-null only when surgeWarning is true.
    */
   surgeMessage: string | null;
+  /** Target Stellar network identifier for these estimates (#344). */
+  network: FeeNetwork;
+  /** Human-readable network label (e.g. "Stellar Testnet"). */
+  networkLabel: string;
+  /** Explicit disclaimer clarifying that displayed fees are estimates, not final charges. */
+  estimateDisclaimer: string;
+  /** Structured presentation for the currently selected fee tier with units & uncertainty. */
+  selectedFeePresentation: FormattedFeePresentation;
 }
 
 export interface FeePanelOptions {
@@ -125,9 +138,21 @@ function buildSuggestions(
   }
 
   return [
-    { tier: "low", feeStroops: lowFee, label: `Low · ${lowFee} stroops` },
-    { tier: "medium", feeStroops: medFee, label: `Medium · ${medFee} stroops` },
-    { tier: "high", feeStroops: highFee, label: `High · ${highFee} stroops` },
+    {
+      tier: "low",
+      feeStroops: lowFee,
+      label: `Low · Est. ${lowFee} stroops (${formatStroopsToExactXlm(BigInt(lowFee))} XLM)`,
+    },
+    {
+      tier: "medium",
+      feeStroops: medFee,
+      label: `Medium · Est. ${medFee} stroops (${formatStroopsToExactXlm(BigInt(medFee))} XLM)`,
+    },
+    {
+      tier: "high",
+      feeStroops: highFee,
+      label: `High · Est. ${highFee} stroops (${formatStroopsToExactXlm(BigInt(highFee))} XLM)`,
+    },
   ];
 }
 
@@ -251,6 +276,49 @@ export class FeePanel {
       ? `Network fees are surging (${suggestions[2].feeStroops} stroops exceeds 2× the recent median of ${this.recentMedianFee} stroops). Consider waiting or selecting a higher fee to avoid a stuck transaction.`
       : null;
 
+    const presented = formatFeeEstimatePresentation({
+      network: this.network,
+      kind: "estimate",
+      feeStroops: selectedFeeStroops,
+      minFeeStroops: suggestions[0].feeStroops,
+      maxFeeStroops: suggestions[2].feeStroops,
+      congestionLevel: congestion.level,
+      surgeWarning,
+    });
+
+    const selectedFeePresentation: FormattedFeePresentation =
+      presented.status === "ok"
+        ? presented.data
+        : {
+            available: false,
+            kind: "estimate",
+            kindLabel: "Estimated fee",
+            network: this.network,
+            networkLabel: `Stellar (${this.network})`,
+            stroops: null,
+            xlm: null,
+            displayPrimary: `Estimated fee unavailable on ${this.network}`,
+            rangeDisplay: null,
+            uncertainty: {
+              level: "unavailable",
+              badge: "Unavailable",
+              explanation: presented.error.message,
+            },
+            unusuallyLargeWarning: null,
+            ariaLabel: `Estimated fee unavailable on ${this.network}. ${presented.error.message}`,
+            devtoolsSummary: {
+              kind: "estimate",
+              available: false,
+              network: this.network,
+              networkLabel: `Stellar (${this.network})`,
+              stroops: null,
+              xlm: null,
+              uncertaintyLevel: "unavailable",
+              unusuallyLarge: false,
+              rangeStroops: null,
+            },
+          };
+
     return {
       congestionLevel: congestion.level,
       congestion,
@@ -259,6 +327,10 @@ export class FeePanel {
       selectedFeeStroops,
       surgeWarning,
       surgeMessage,
+      network: this.network,
+      networkLabel: selectedFeePresentation.networkLabel,
+      estimateDisclaimer: selectedFeePresentation.uncertainty.explanation,
+      selectedFeePresentation,
     };
   }
 
