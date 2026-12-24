@@ -123,6 +123,24 @@ export {
 } from "./submitTransaction";
 export type { ReplayProtectionStats, SubmitTransactionOptions } from "./submitTransaction";
 export { getTransactionStatus } from "./status";
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./submissionState";
 export { estimateFee } from "./estimateFee";
 export {
   analyzeTransactionCosts,
