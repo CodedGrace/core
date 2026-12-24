@@ -1091,9 +1091,19 @@ export type {
 export { buildContractDeploy } from "./soroban/deployContract";
 export {
   validateContractWasm,
+  computeContractWasmDigest,
+  buildContractWasmValidationReport,
   MAX_WASM_SIZE,
+  CONTRACT_WASM_DIGEST_ALGORITHM,
+  CONTRACT_WASM_VALIDATION_CHECKS,
+  CONTRACT_WASM_PROVENANCE_LIMITATIONS,
 } from "./soroban/validateContractWasm";
-export type { ValidatedContractWasm } from "./soroban/validateContractWasm";
+export type {
+  ValidatedContractWasm,
+  ContractWasmValidationReport,
+  ContractWasmValidationReportInput,
+  ContractWasmValidationConfig,
+} from "./soroban/validateContractWasm";
 export {
   validateDeployConfig,
   collectDeployConfigIssues,

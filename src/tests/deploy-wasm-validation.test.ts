@@ -7,12 +7,18 @@
  * the same checks. These tests cover each malformed case (failure) and the
  * boundary cases, and assert that invalid inputs fail BEFORE network submission.
  */
+import { createHash } from "node:crypto";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SorokitErrorCode } from "../shared/response";
 import { buildContractDeploy } from "../soroban/deployContract";
 import {
+  CONTRACT_WASM_DIGEST_ALGORITHM,
+  CONTRACT_WASM_PROVENANCE_LIMITATIONS,
+  CONTRACT_WASM_VALIDATION_CHECKS,
   MAX_WASM_SIZE,
+  buildContractWasmValidationReport,
+  computeContractWasmDigest,
   validateContractWasm,
 } from "../soroban/validateContractWasm";
 
@@ -234,5 +240,146 @@ describe("buildContractDeploy rejects malformed WASM before network submission",
     // reached, proving validation did not short-circuit.
     expect(mockCreateSorobanServer).toHaveBeenCalledTimes(1);
     expect(result.status).toBe("error");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Validation provenance report (#365)
+// ---------------------------------------------------------------------------
+
+
+function expectedSha256Hex(buffer: Buffer): string {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+const validModule = wasmWithSections([
+  [0, Buffer.from("contractmetav0", "utf8")],
+  [1, Buffer.from([0x01])],
+]);
+
+describe("computeContractWasmDigest", () => {
+  it("matches an independent SHA-256 implementation for the same bytes", async () => {
+    const result = await computeContractWasmDigest(validModule);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data).toBe(expectedSha256Hex(validModule));
+      expect(result.data).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it("returns a different digest for different artifacts", async () => {
+    const first = await computeContractWasmDigest(validModule);
+    const second = await computeContractWasmDigest(
+      wasmWithSections([[0, Buffer.from("other", "utf8")]]),
+    );
+    expect(first.status).toBe("ok");
+    expect(second.status).toBe("ok");
+    if (first.status === "ok" && second.status === "ok") {
+      expect(first.data).not.toBe(second.data);
+    }
+  });
+
+  it("rejects a non-Buffer input with an actionable error", async () => {
+    const result = await computeContractWasmDigest({} as unknown as Buffer);
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.TX_BUILD_FAILED);
+      expect(result.error.message).toContain("must be a Buffer");
+    }
+  });
+
+  it("fails explicitly when the runtime has no WebCrypto subsystem", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      const result = await computeContractWasmDigest(validModule);
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_BUILD_FAILED);
+        expect(result.error.message).toContain("WebCrypto");
+      }
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(globalThis, "crypto", descriptor);
+      }
+    }
+  });
+});
+
+describe("buildContractWasmValidationReport", () => {
+  it("records the artifact digest and the validation configuration", async () => {
+    const result = await buildContractWasmValidationReport(validModule);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.digest).toBe(expectedSha256Hex(validModule));
+      expect(result.data.digestAlgorithm).toBe(CONTRACT_WASM_DIGEST_ALGORITHM);
+      expect(result.data.digestAlgorithm).toBe("sha256");
+      expect(result.data.byteLength).toBe(validModule.length);
+      expect(result.data.sectionCount).toBe(2);
+      expect(result.data.validationConfig.maxWasmSizeBytes).toBe(MAX_WASM_SIZE);
+      expect(result.data.validationConfig.digestAlgorithm).toBe("sha256");
+      expect([...result.data.validationConfig.checks]).toEqual([
+        ...CONTRACT_WASM_VALIDATION_CHECKS,
+      ]);
+    }
+  });
+
+  it("is deterministic for the same artifact and report input", async () => {
+    const input = {
+      artifactLabel: "release/contract.wasm",
+      contractId: "CCONTRACT",
+      buildMetadata: { toolchain: "rustc 1.77", source: "commit-abc" },
+    };
+    const first = await buildContractWasmValidationReport(validModule, input);
+    const second = await buildContractWasmValidationReport(validModule, input);
+    expect(first.status).toBe("ok");
+    expect(second.status).toBe("ok");
+    if (first.status === "ok" && second.status === "ok") {
+      expect(JSON.stringify(second.data)).toBe(JSON.stringify(first.data));
+    }
+  });
+
+  it("records caller-supplied labels and build metadata verbatim", async () => {
+    const result = await buildContractWasmValidationReport(validModule, {
+      artifactLabel: "ci-artifact",
+      contractId: "CCONTRACT",
+      buildMetadata: { toolchain: "rustc 1.77" },
+    });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.artifactLabel).toBe("ci-artifact");
+      expect(result.data.contractId).toBe("CCONTRACT");
+      expect(result.data.buildMetadata).toEqual({ toolchain: "rustc 1.77" });
+    }
+  });
+
+  it("states that a digest alone does not prove source correctness", async () => {
+    const result = await buildContractWasmValidationReport(validModule);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      const limitations = result.data.limitations.join("\n");
+      expect(result.data.limitations).toHaveLength(
+        CONTRACT_WASM_PROVENANCE_LIMITATIONS.length,
+      );
+      expect(limitations).toContain("does not prove");
+      expect(limitations).toContain("not verified");
+    }
+  });
+
+  it("propagates the structural validation error instead of reporting success", async () => {
+    const badMagic = Buffer.from([
+      0x01, 0x02, 0x03, 0x04, 0x01, 0x00, 0x00, 0x00,
+    ]);
+    const result = await buildContractWasmValidationReport(badMagic, {
+      artifactLabel: "corrupt.wasm",
+    });
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.TX_BUILD_FAILED);
+      expect(result.error.message).toContain("missing magic bytes");
+    }
   });
 });
