@@ -2,6 +2,24 @@ import { err, ok, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
 import type { EndpointRegistry, EndpointType } from "./endpointRegistry";
 
+export type FailoverEventType = "failover" | "recovery" | "degraded";
+
+export interface FailoverEvent {
+  type: FailoverEventType;
+  /** The endpoint that failed or recovered */
+  endpoint: string;
+  /** The endpoint being transitioned to (for failover events) */
+  nextEndpoint?: string;
+  /** Number of consecutive failures on this endpoint */
+  consecutiveFailures: number;
+  /** Timestamp of the event */
+  timestamp: number;
+  /** HTTP status code if available, never includes credentials */
+  statusCode?: number;
+}
+
+export type FailoverHook = (event: FailoverEvent) => void | Promise<void>;
+
 export interface EndpointHealth {
   endpoint: string;
   healthy: boolean;
@@ -9,28 +27,6 @@ export interface EndpointHealth {
   lastCheckedAt?: number;
   lastFailureAt?: number;
   latencyMs?: number;
-}
-
-/**
- * Event emitted when the pool moves traffic away from a degraded endpoint
- * and onto a backup. Applications can surface this in the UI without
- * interrupting the in-flight request.
- */
-export interface EndpointFailoverEvent {
-  /** The endpoint that was deprioritised due to failures. */
-  failedEndpoint: string;
-  /** The endpoint now serving requests. */
-  activeEndpoint: string;
-  /**
-   * Whether the active endpoint is the configured primary.
-   * `false` means a backup is currently handling traffic — a stale-read
-   * is possible if the primary and backup are not synchronised.
-   */
-  usingPrimary: boolean;
-  /** Consecutive failure count on the failed endpoint at the time of failover. */
-  consecutiveFailures: number;
-  /** Milliseconds until the failed endpoint re-enters the selection pool. */
-  recoveryIntervalMs: number;
 }
 
 export interface EndpointFailoverOptions {
@@ -41,16 +37,6 @@ export interface EndpointFailoverOptions {
   /** Health probe interval used by startHealthMonitoring. */
   healthCheckIntervalMs?: number;
   /**
-   * Called once each time the pool fails over from one endpoint to another.
-   * Fires on the same tick as the failing request — do not perform blocking
-   * work inside this callback.
-   *
-   * The callback receives an {@link EndpointFailoverEvent} so the application
-   * can show a non-blocking banner, update connection-status state, or log the
-   * transition without needing to poll `getHealth()` on every request.
-   */
-  onFailover?: (event: EndpointFailoverEvent) => void;
-  /**
    * Optional EndpointRegistry reference (#147). When provided, `current`
    * uses score-based weighted selection instead of cursor rotation.
    */
@@ -60,6 +46,12 @@ export interface EndpointFailoverOptions {
    * @default "horizon"
    */
   registryType?: EndpointType | undefined;
+  /**
+   * Optional hook called (non-blocking) whenever a failover or recovery
+   * transition occurs. Hook errors are swallowed so they cannot affect the
+   * operation result or the pool state machine (#388).
+   */
+  onFailoverEvent?: FailoverHook;
 }
 
 export interface EndpointHealthCheckResult {
@@ -97,7 +89,7 @@ export class EndpointPool {
   private readonly recoveryIntervalMs: number;
   private readonly registryRef: EndpointRegistry | undefined;
   private readonly registryType: EndpointType;
-  private readonly onFailover: ((event: EndpointFailoverEvent) => void) | undefined;
+  readonly onFailoverEvent: FailoverHook | undefined;
   private monitor: ReturnType<typeof setInterval> | undefined;
   private cursor = 0;
 
@@ -109,7 +101,7 @@ export class EndpointPool {
     this.recoveryIntervalMs = Math.max(0, options.recoveryIntervalMs ?? DEFAULT_RECOVERY_INTERVAL_MS);
     this.registryRef = options.registryRef;
     this.registryType = options.registryType ?? "horizon";
-    this.onFailover = options.onFailover;
+    this.onFailoverEvent = options.onFailoverEvent;
     for (const endpoint of this.endpoints) {
       this.states.set(endpoint, { endpoint, healthy: true, consecutiveFailures: 0 });
     }
@@ -140,6 +132,7 @@ export class EndpointPool {
     const normalized = normalizeEndpoint(endpoint);
     const current = this.states.get(normalized);
     if (!current) return;
+    const wasUnhealthy = !current.healthy;
     this.states.set(normalized, {
       ...current,
       healthy: true,
@@ -147,6 +140,16 @@ export class EndpointPool {
       lastCheckedAt: Date.now(),
       ...(latencyMs === undefined ? {} : { latencyMs }),
     });
+    if (wasUnhealthy && this.onFailoverEvent) {
+      const hook = this.onFailoverEvent;
+      const event: FailoverEvent = {
+        type: "recovery",
+        endpoint: normalized,
+        consecutiveFailures: 0,
+        timestamp: Date.now(),
+      };
+      try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
+    }
   }
 
   markFailure(endpoint: string): void {
@@ -154,28 +157,23 @@ export class EndpointPool {
     const current = this.states.get(normalized);
     if (!current) return;
     const failures = current.consecutiveFailures + 1;
-    const wasHealthy = current.healthy;
-    const nowHealthy = failures < this.failureThreshold;
+    const nowUnhealthy = failures >= this.failureThreshold;
     this.states.set(normalized, {
       ...current,
-      healthy: nowHealthy,
+      healthy: failures < this.failureThreshold,
       consecutiveFailures: failures,
       lastFailureAt: Date.now(),
       lastCheckedAt: Date.now(),
     });
-
-    // Fire the failover callback when this endpoint just crossed the threshold
-    // (healthy → unhealthy transition). This tells the application exactly once
-    // per degradation event, without requiring a polling loop on getHealth().
-    if (wasHealthy && !nowHealthy && this.onFailover) {
-      const activeEndpoint = this.current;
-      this.onFailover({
-        failedEndpoint: normalized,
-        activeEndpoint,
-        usingPrimary: activeEndpoint === this.primary,
+    if (nowUnhealthy && this.onFailoverEvent) {
+      const hook = this.onFailoverEvent;
+      const event: FailoverEvent = {
+        type: "failover",
+        endpoint: normalized,
         consecutiveFailures: failures,
-        recoveryIntervalMs: this.recoveryIntervalMs,
-      });
+        timestamp: Date.now(),
+      };
+      try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
     }
   }
 
@@ -286,8 +284,22 @@ function rewriteEndpoint(input: RequestInfo | URL, endpoint: string, original: s
 export function createFailoverFetch(pool: EndpointPool, fetcher: typeof globalThis.fetch = globalThis.fetch.bind(globalThis)): typeof globalThis.fetch {
   return async (input, init) => {
     let lastError: unknown;
+    let previousEndpoint: string | undefined;
     for (let attempt = 0; attempt < pool.endpoints.length; attempt += 1) {
       const endpoint = pool.current;
+      // On subsequent attempts we have switched to a different endpoint — fire the hook.
+      if (attempt > 0 && previousEndpoint !== undefined && pool.onFailoverEvent) {
+        const hook = pool.onFailoverEvent;
+        const event: FailoverEvent = {
+          type: "failover",
+          endpoint: previousEndpoint,
+          nextEndpoint: endpoint,
+          consecutiveFailures: pool.getHealth().find((h) => h.endpoint === previousEndpoint)?.consecutiveFailures ?? 0,
+          timestamp: Date.now(),
+        };
+        try { void Promise.resolve(hook(event)).catch(() => undefined); } catch { /* swallow */ }
+      }
+      previousEndpoint = endpoint;
       const started = Date.now();
       try {
         const response = await fetcher(rewriteEndpoint(input, endpoint, pool.primary), init);
