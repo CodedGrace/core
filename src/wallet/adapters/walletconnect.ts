@@ -25,6 +25,8 @@ import type { WalletAdapter, SignTransactionInput } from "../types";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isUserRejection, isTimeoutError, toMessage } from "../../shared";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 // ─── WalletConnect types (typed locally — never imported at runtime until the
 //     consumer installs @walletconnect/sign-client) ───────────────────────────
@@ -162,6 +164,14 @@ export interface WalletConnectAdapterConfig {
    * Defaults to ["stellar:pubnet", "stellar:testnet"].
    */
   chains?: string[];
+  /**
+   * Concurrency policy for signing requests (#279).
+   * WalletConnect wallets display one signing prompt at a time, so
+   * concurrent requests are serialized per adapter by default. Use
+   * `{ mode: "busy" }` to reject concurrent requests with
+   * `WALLET_SIGN_BUSY` instead of queueing them.
+   */
+  signingQueue?: SigningPromptQueueConfig;
 }
 
 // ─── Adapter ──────────────────────────────────────────────────────────────────
@@ -180,10 +190,20 @@ export class WalletConnectAdapter implements WalletAdapter {
   private client: WCSignClient | null = null;
   private session: WCSession | null = null;
 
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every WalletConnectAdapter instance (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
   constructor(config: WalletConnectAdapterConfig) {
     if (!config.projectId) {
       throw new Error("WalletConnectAdapter: projectId is required.");
     }
+    this._signingQueue = getSharedSigningPromptQueue(
+      WalletType.WALLETCONNECT,
+      config.signingQueue,
+    );
     this.config = {
       projectId: config.projectId,
       metadata: config.metadata ?? {
@@ -273,54 +293,66 @@ export class WalletConnectAdapter implements WalletAdapter {
       chainIdFromPassphrase(input.networkPassphrase),
     );
 
-    try {
-      const result = await this.client.request<{ signedXDR: string } | string>({
-        topic: this.session.topic,
-        chainId,
-        request: {
-          method: STELLAR_SIGN_METHOD,
-          params: {
-            xdr: input.transactionXdr,
-            ...(input.accountToSign !== undefined && { accountToSign: input.accountToSign }),
-          },
-        },
-      });
+    // Serialize against other signing prompts for the same wallet (#279).
+    return this._signingQueue.run(
+      "WalletConnect",
+      async () => {
+        try {
+          const result = await this.client!.request<{ signedXDR: string } | string>({
+            topic: this.session!.topic,
+            chainId,
+            request: {
+              method: STELLAR_SIGN_METHOD,
+              params: {
+                xdr: input.transactionXdr,
+                ...(input.accountToSign !== undefined && { accountToSign: input.accountToSign }),
+              },
+            },
+          });
 
-      // Wallets may return `{ signedXDR: "..." }` or the raw XDR string.
-      const signedXdr =
-        typeof result === "string"
-          ? result
-          : (result as { signedXDR: string }).signedXDR;
+          // Wallets may return `{ signedXDR: "..." }` or the raw XDR string.
+          const signedXdr =
+            typeof result === "string"
+              ? result
+              : (result as { signedXDR: string }).signedXDR;
 
-      if (!signedXdr) {
-        return err(
-          SorokitErrorCode.WALLET_SIGN_FAILED,
-          "WalletConnect returned an empty signed XDR.",
-        );
-      }
+          if (!signedXdr) {
+            return err(
+              SorokitErrorCode.WALLET_SIGN_FAILED,
+              "WalletConnect returned an empty signed XDR.",
+            );
+          }
 
-      return ok(signedXdr);
-    } catch (cause) {
-      if (isUserRejection(cause)) {
-        return err(
-          SorokitErrorCode.WALLET_SIGN_REJECTED,
-          "User rejected the WalletConnect signature request.",
-          cause,
-        );
-      }
-      if (isTimeoutError(cause)) {
-        return err(
-          SorokitErrorCode.OPERATION_TIMEOUT,
-          `WalletConnect signing timed out: ${toMessage(cause)}`,
-          cause,
-        );
-      }
-      return err(
-        SorokitErrorCode.WALLET_SIGN_FAILED,
-        `WalletConnect signing failed: ${toMessage(cause)}`,
-        cause,
-      );
-    }
+          return ok(signedXdr);
+        } catch (cause) {
+          if (isUserRejection(cause)) {
+            return err(
+              SorokitErrorCode.WALLET_SIGN_REJECTED,
+              "User rejected the WalletConnect signature request.",
+              cause,
+            );
+          }
+          if (isTimeoutError(cause)) {
+            return err(
+              SorokitErrorCode.OPERATION_TIMEOUT,
+              `WalletConnect signing timed out: ${toMessage(cause)}`,
+              cause,
+            );
+          }
+          return err(
+            SorokitErrorCode.WALLET_SIGN_FAILED,
+            `WalletConnect signing failed: ${toMessage(cause)}`,
+            cause,
+          );
+        }
+      },
+      { signal: input.signal },
+    );
+  }
+
+  /** Snapshot of the shared WalletConnect signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 
   // ─── Public helpers ─────────────────────────────────────────────────────────

@@ -29,6 +29,8 @@ import type { WalletAdapter, SignTransactionInput } from "../types";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser, isUserRejection, isTimeoutError, toMessage } from "../../shared";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 // ─── Albedo SDK types (typed locally — never imported at runtime until the
 //     consumer installs @albedo-link/intent) ──────────────────────────────────
@@ -104,6 +106,17 @@ export class AlbedoAdapter implements WalletAdapter {
 
   /** Public key resolved on the last successful connect(). */
   private _publicKey: string | null = null;
+
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every AlbedoAdapter instance — Albedo opens one pop-up at a time
+   * (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
+  constructor(signingQueueConfig?: SigningPromptQueueConfig) {
+    this._signingQueue = getSharedSigningPromptQueue(WalletType.ALBEDO, signingQueueConfig);
+  }
 
   // ─── WalletAdapter ──────────────────────────────────────────────────────────
 
@@ -205,41 +218,53 @@ export class AlbedoAdapter implements WalletAdapter {
       );
     }
 
-    try {
-      const network = albedoNetwork(input.networkPassphrase);
-      const { signed_envelope_xdr } = await albedo.tx({
-        xdr: input.transactionXdr,
-        network,
-      });
+    // Serialize against other signing prompts for the same wallet (#279).
+    return this._signingQueue.run(
+      "Albedo",
+      async () => {
+        try {
+          const network = albedoNetwork(input.networkPassphrase);
+          const { signed_envelope_xdr } = await albedo.tx({
+            xdr: input.transactionXdr,
+            network,
+          });
 
-      if (!signed_envelope_xdr) {
-        return err(
-          SorokitErrorCode.WALLET_SIGN_FAILED,
-          "Albedo returned an empty signed transaction XDR.",
-        );
-      }
+          if (!signed_envelope_xdr) {
+            return err(
+              SorokitErrorCode.WALLET_SIGN_FAILED,
+              "Albedo returned an empty signed transaction XDR.",
+            );
+          }
 
-      return ok(signed_envelope_xdr);
-    } catch (cause) {
-      if (isUserRejection(cause)) {
-        return err(
-          SorokitErrorCode.WALLET_SIGN_REJECTED,
-          "User rejected the Albedo signature request.",
-          cause,
-        );
-      }
-      if (isTimeoutError(cause)) {
-        return err(
-          SorokitErrorCode.OPERATION_TIMEOUT,
-          `Albedo signing timed out: ${toMessage(cause)}`,
-          cause,
-        );
-      }
-      return err(
-        SorokitErrorCode.WALLET_SIGN_FAILED,
-        `Albedo signing failed: ${toMessage(cause)}`,
-        cause,
-      );
-    }
+          return ok(signed_envelope_xdr);
+        } catch (cause) {
+          if (isUserRejection(cause)) {
+            return err(
+              SorokitErrorCode.WALLET_SIGN_REJECTED,
+              "User rejected the Albedo signature request.",
+              cause,
+            );
+          }
+          if (isTimeoutError(cause)) {
+            return err(
+              SorokitErrorCode.OPERATION_TIMEOUT,
+              `Albedo signing timed out: ${toMessage(cause)}`,
+              cause,
+            );
+          }
+          return err(
+            SorokitErrorCode.WALLET_SIGN_FAILED,
+            `Albedo signing failed: ${toMessage(cause)}`,
+            cause,
+          );
+        }
+      },
+      { signal: input.signal },
+    );
+  }
+
+  /** Snapshot of the shared Albedo signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 }

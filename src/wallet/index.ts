@@ -16,8 +16,20 @@ export { signTransactionOffline } from "./signTransactionOffline";
 export { SigningRateLimiter } from "./signingRateLimiter";
 export type { SigningRateLimiterConfig, QueueState } from "./signingRateLimiter";
 export { createSigningChallenge, mergeSignatures } from "./signingDelegation";
-export { FreighterAdapter, XBullAdapter, LobstrAdapter, HanaAdapter, AlbedoAdapter, RabetAdapter } from "./adapters";
+export { FreighterAdapter, XBullAdapter, LobstrAdapter, HanaAdapter, AlbedoAdapter, RabetAdapter, WalletConnectAdapter } from "./adapters";
 export type { RabetProvider } from "./adapters";
+export {
+  SigningPromptQueue,
+  getSharedSigningPromptQueue,
+  resetSharedSigningPromptQueues,
+  DEFAULT_SIGNING_PROMPT_QUEUE_SIZE,
+} from "./adapters";
+export type {
+  SigningPromptMode,
+  SigningPromptQueueConfig,
+  SigningPromptQueueState,
+  SigningPromptRunOptions,
+} from "./adapters";
 export { WalletType } from "./types";
 export { generateDeviceFingerprint, evaluateDeviceTrust, DEFAULT_TRUST_THRESHOLD } from "./deviceTrust";
 export type { DeviceSignals, DeviceFingerprint, TrustHistoryEntry, TrustScoreOptions, TrustEvaluation } from "./deviceTrust";

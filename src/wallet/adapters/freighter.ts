@@ -21,6 +21,8 @@ import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser, isNetworkConnectivityError, isTimeoutError, toMessage } from "../../shared";
 import { swkSignTransaction, describeSignFailure } from "./swkSign";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 function describeFreighterFailure(action: "connection" | "signing", cause: unknown): string {
   return describeSignFailure("Freighter", action, cause);
@@ -29,7 +31,21 @@ function describeFreighterFailure(action: "connection" | "signing", cause: unkno
 export class FreighterAdapter implements WalletAdapter {
   readonly walletType = WalletType.FREIGHTER;
 
-  constructor(private readonly kit: SWKInstance) {}
+  /**
+   * Serializes concurrent signing prompts: the Freighter extension shows one
+   * prompt at a time, so concurrent `signTransaction()` calls run in FIFO
+   * order (or fail with `WALLET_SIGN_BUSY` in `"busy"` mode). Shared with
+   * every FreighterAdapter instance because they drive the same extension.
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
+  constructor(
+    private readonly kit: SWKInstance,
+    signingQueueConfig?: SigningPromptQueueConfig,
+  ) {
+    this._signingQueue = getSharedSigningPromptQueue(WalletType.FREIGHTER, signingQueueConfig);
+  }
+
 
   isAvailable(): boolean {
     return isBrowser();
@@ -69,6 +85,15 @@ export class FreighterAdapter implements WalletAdapter {
         "Freighter requires a browser environment.",
       );
     }
-    return swkSignTransaction(this.kit, "Freighter", input);
+    return this._signingQueue.run(
+      "Freighter",
+      () => swkSignTransaction(this.kit, "Freighter", input),
+      { signal: input.signal },
+    );
+  }
+
+  /** Snapshot of the shared Freighter signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 }

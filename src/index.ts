@@ -183,6 +183,18 @@ export {
 } from "./wallet/adapters";
 export type { WalletConnectAdapterConfig } from "./wallet/adapters";
 export type { RabetProvider } from "./wallet/adapters";
+export {
+  SigningPromptQueue,
+  getSharedSigningPromptQueue,
+  resetSharedSigningPromptQueues,
+  DEFAULT_SIGNING_PROMPT_QUEUE_SIZE,
+} from "./wallet/adapters";
+export type {
+  SigningPromptMode,
+  SigningPromptQueueConfig,
+  SigningPromptQueueState,
+  SigningPromptRunOptions,
+} from "./wallet/adapters";
 
 // ─── Wallet types ─────────────────────────────────────────────────────────────
 export { WalletType } from "./wallet/types";

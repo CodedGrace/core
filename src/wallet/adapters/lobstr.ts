@@ -15,6 +15,8 @@ import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser, isNetworkConnectivityError, isTimeoutError, toMessage } from "../../shared";
 import { swkSignTransaction, describeSignFailure } from "./swkSign";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 function describeLobstrFailure(action: "connection" | "signing", cause: unknown): string {
   return describeSignFailure("Lobstr", action, cause);
@@ -23,7 +25,19 @@ function describeLobstrFailure(action: "connection" | "signing", cause: unknown)
 export class LobstrAdapter implements WalletAdapter {
   readonly walletType = WalletType.LOBSTR;
 
-  constructor(private readonly kit: SWKInstance) {}
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every LobstrAdapter instance (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
+  constructor(
+    private readonly kit: SWKInstance,
+    signingQueueConfig?: SigningPromptQueueConfig,
+  ) {
+    this._signingQueue = getSharedSigningPromptQueue(WalletType.LOBSTR, signingQueueConfig);
+  }
+
 
   isAvailable(): boolean {
     return isBrowser();
@@ -61,6 +75,15 @@ export class LobstrAdapter implements WalletAdapter {
         "Lobstr requires a browser environment.",
       );
     }
-    return swkSignTransaction(this.kit, "Lobstr", input);
+    return this._signingQueue.run(
+      "Lobstr",
+      () => swkSignTransaction(this.kit, "Lobstr", input),
+      { signal: input.signal },
+    );
+  }
+
+  /** Snapshot of the shared Lobstr signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 }

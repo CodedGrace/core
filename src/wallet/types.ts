@@ -132,6 +132,12 @@ export interface SignTransactionInput {
   accountToSign?: string;
   /** Optional: list of signer public keys expected to co-sign this transaction */
   signers?: string[];
+  /**
+   * Optional: cancels this signing request while it is still queued behind
+   * another wallet prompt (#279). Aborting after the prompt has opened does
+   * not close it — the wallet's own result is still returned.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /**

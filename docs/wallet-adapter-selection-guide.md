@@ -225,8 +225,26 @@ if (signRes.status === "error") {
 
 ---
 
+## Concurrent Signing Prompts
+
+Wallets show one signing prompt at a time. Every adapter serializes concurrent
+`signTransaction()` calls behind a FIFO queue shared per wallet, or refuses
+concurrency with `WALLET_SIGN_BUSY` when configured with
+`{ mode: "busy" }`. Pass an `AbortSignal` as `signal` in the signing input to
+cancel a request that is still queued. See
+[Concurrent Signing Prompts](signing-concurrency.md) for configuration,
+ordering, cancellation, and failure behavior.
+
+```ts
+const rabet = new RabetAdapter(window.rabet, { mode: "busy", maxQueueSize: 4 });
+const state = rabet.getSigningQueueState(); // { mode, activePrompts, queuedRequests, maxQueueSize }
+```
+
+---
+
 ## Best Practices
 
 1. **Never promise unsupported features:** Do not advertise background signing for hardware wallets or Albedo.
 2. **Handle missing extensions gracefully:** Verify extension availability before prompting connection.
 3. **Use the unified `client.wallet` API:** Keep application logic framework-agnostic by relying on the `WalletAdapter` interface.
+4. **Serialize signing prompts deliberately:** Keep the default FIFO queue for multi-action screens, or switch to `{ mode: "busy" }` when the UI should disable its sign button instead of waiting.

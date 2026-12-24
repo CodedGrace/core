@@ -15,6 +15,8 @@ import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
 import { isBrowser } from "../../shared";
 import { swkSignTransaction, describeSignFailure } from "./swkSign";
+import { getSharedSigningPromptQueue } from "./signingPromptQueue";
+import type { SigningPromptQueue, SigningPromptQueueConfig, SigningPromptQueueState } from "./signingPromptQueue";
 
 function describeHanaFailure(action: "connection" | "signing", cause: unknown): string {
   return describeSignFailure("Hana", action, cause);
@@ -23,7 +25,19 @@ function describeHanaFailure(action: "connection" | "signing", cause: unknown): 
 export class HanaAdapter implements WalletAdapter {
   readonly walletType = WalletType.HANA;
 
-  constructor(private readonly kit: SWKInstance) {}
+  /**
+   * Serializes concurrent signing prompts behind a single FIFO queue shared
+   * with every HanaAdapter instance (#279).
+   */
+  private readonly _signingQueue: SigningPromptQueue;
+
+  constructor(
+    private readonly kit: SWKInstance,
+    signingQueueConfig?: SigningPromptQueueConfig,
+  ) {
+    this._signingQueue = getSharedSigningPromptQueue(WalletType.HANA, signingQueueConfig);
+  }
+
 
   isAvailable(): boolean {
     return isBrowser();
@@ -61,6 +75,15 @@ export class HanaAdapter implements WalletAdapter {
         "Hana requires a browser environment.",
       );
     }
-    return swkSignTransaction(this.kit, "Hana", input);
+    return this._signingQueue.run(
+      "Hana",
+      () => swkSignTransaction(this.kit, "Hana", input),
+      { signal: input.signal },
+    );
+  }
+
+  /** Snapshot of the shared Hana signing prompt queue (#279). */
+  getSigningQueueState(): SigningPromptQueueState {
+    return this._signingQueue.getState();
   }
 }
