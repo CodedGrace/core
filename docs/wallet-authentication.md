@@ -424,3 +424,75 @@ Complete examples are available in the repository:
 For issues or questions:
 - GitHub Issues: [sorokit-core/issues](https://github.com/Just-Bamford/sorokit-core/issues)
 - Documentation: [docs/wallet-authentication.md](./wallet-authentication.md)
+
+---
+
+## Network Mismatch Detection
+
+A connected wallet can be configured for a different Stellar network than the SDK client (for example, a mainnet wallet used with a testnet client). Every transaction simulation and submission will fail in this case, often with errors that do not point to the root cause.
+
+The `WalletNetworkMismatchWarning` component and its companion pure functions catch this problem before the user attempts to transact.
+
+### Source
+
+`examples/react-wallet-connect/src/WalletNetworkMismatch.tsx`
+
+### Key exports
+
+| Export | Description |
+|---|---|
+| `detectNetworkMismatch(walletNetwork, clientNetwork)` | Compares the two networks and returns a `NetworkMismatchInfo` object with `isMismatch`, `message`, and both network names. Returns `isMismatch: false` when `walletNetwork` is `null` (no wallet connected). |
+| `getMismatchRecoverySteps(walletNetwork, clientNetwork)` | Returns an ordered list of recovery instructions. Every step requires explicit user action — none switch the network automatically. |
+| `WalletNetworkMismatchWarning` | React component that renders nothing when the networks match, or an accessible `role="alert"` warning box (with `aria-live="assertive"`) when they differ. |
+
+### Usage
+
+```tsx
+import { WalletNetworkMismatchWarning } from "./WalletNetworkMismatch";
+
+function App() {
+  const [dismissed, setDismissed] = useState(false);
+
+  if (dismissed) return null;
+
+  return (
+    <WalletNetworkMismatchWarning
+      walletNetwork={connectedWallet?.network ?? null}
+      clientNetwork="testnet"
+      onDismiss={() => setDismissed(true)}
+    />
+  );
+}
+```
+
+The component renders nothing when `walletNetwork` is `null` or when both networks are identical, so it is safe to include unconditionally in a wallet connection UI.
+
+### Detecting a mismatch without rendering
+
+```typescript
+import { detectNetworkMismatch } from "./WalletNetworkMismatch";
+
+const info = detectNetworkMismatch(wallet.network, client.network);
+if (info.isMismatch) {
+  console.warn(info.message);
+}
+```
+
+### Recovery pattern
+
+The mismatch warning names both networks explicitly and lists manual recovery steps. The user must either:
+
+1. Switch the wallet's active network to match the client, then reconnect.
+2. Reinitialize the SDK client with the wallet's network.
+3. Disconnect, verify both sides, and reconnect.
+
+The SDK never switches networks on behalf of the user.
+
+### Accessibility
+
+The warning container carries `role="alert"` and `aria-live="assertive"`, which causes screen readers to announce the warning immediately when it appears in the DOM. The optional dismiss button uses `aria-label="Dismiss network mismatch warning"` for unambiguous labelling.
+
+### See also
+
+- `NetworkBadge` — displays the active network name with a mainnet/testnet distinction.
+- `useMainnetGuard` — gates risky mainnet actions behind an explicit confirmation step.
