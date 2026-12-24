@@ -63,20 +63,24 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
-## Simulation result detail
+## Network and endpoint health indicator
 
-When you click on a `soroban.simulate` or `simulateTransaction` event in the timeline, the detail pane switches to a structured view with four sections:
+A health bar above the toolbar shows two separate labelled items:
 
-| Section | Contents |
-|---------|----------|
-| **Status** | Whether the simulation succeeded, failed, or succeeded with warnings. Estimated fee in stroops. |
-| **Diagnostics** | Error messages, error codes, missing resource field warnings. |
-| **Resource Estimates** | CPU instructions, read/write bytes, ledger entry counts, and fee breakdown components. Labelled as pre-flight estimates — not confirmed transaction outcomes. |
-| **Required Action** | Guidance specific to the failure type: XDR errors, timeouts, connectivity failures, contract logic errors, or incomplete resource data. |
+| Label | What it shows |
+|-------|---------------|
+| **Network** | The Stellar network selected by the app (mainnet / testnet / futurenet / custom). Read from the `network` field in log record context. |
+| **Endpoint** | Health of the configured Soroban RPC endpoint: **Healthy**, **Degraded**, **Down**, or **Unknown**. |
 
-The raw context JSON is always preserved under a collapsible **Raw context** disclosure element for full inspection.
+Health state transitions:
 
-All sections are keyboard-navigable: use Tab to reach timeline items, and Enter or Space to select them.
+- Starts at **Unknown** — never assumes the endpoint is healthy before seeing a successful response.
+- Transitions to **Healthy** when any SDK operation succeeds (`status: "ok"`).
+- Transitions to **Degraded** when a timeout or rate-limit error is observed.
+- Transitions to **Down** when a network connectivity or RPC error is observed.
+- Transitions back to **Healthy** when a subsequent operation succeeds (recovery).
+
+Health is conveyed via both text label and background color so the indicator remains usable in high-contrast and color-blind contexts. The error message is shown in a truncated tooltip when the endpoint is degraded or down.
 
 ## Known limitations
 
