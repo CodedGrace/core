@@ -1,0 +1,89 @@
+name: Stellar SDK Compatibility
+
+on:
+  schedule:
+    # Every Monday at 09:00 UTC
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      sdk_version:
+        description: "Version of @stellar/stellar-sdk to test (defaults to latest)"
+        required: false
+        default: "latest"
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: Compatibility check (${{ github.event.inputs.sdk_version || 'latest' }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache yarn dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .yarn/cache
+            node_modules
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: Install pinned dependencies
+        run: yarn install --no-immutable
+
+      - name: Resolve SDK version to test
+        id: resolve
+        run: node scripts/check-stellar-sdk-compat.mjs --resolve-only "${{ github.event.inputs.sdk_version || 'latest' }}"
+
+      - name: Install target SDK version
+        run: |
+          TARGET="${{ steps.resolve.outputs.target_version }}"
+          echo "Installing @stellar/stellar-sdk@${TARGET}"
+          yarn add --no-immutable "@stellar/stellar-sdk@${TARGET}"
+
+      - name: Typecheck against target SDK
+        run: yarn typecheck
+
+      - name: Build against target SDK
+        run: yarn build
+
+      - name: Write compatibility report
+        if: always()
+        run: |
+          PINNED="${{ steps.resolve.outputs.pinned_version }}"
+          TESTED="${{ steps.resolve.outputs.target_version }}"
+          STATUS="${{ job.status }}"
+
+          cat > compat-report.json <<EOF
+          {
+            "runAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "pinnedVersion": "${PINNED}",
+            "testedVersion": "${TESTED}",
+            "result": "${STATUS}"
+          }
+          EOF
+
+          echo "--- Compatibility Report ---"
+          echo "Pinned version : ${PINNED}"
+          echo "Tested version : ${TESTED}"
+          echo "Overall status : ${STATUS}"
+          echo "---------------------------"
+
+      - name: Upload compatibility report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellar-sdk-compat-report
+          path: compat-report.json
+          retention-days: 90

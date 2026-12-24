@@ -1,0 +1,131 @@
+name: Bundle Size Budget
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bundle-budget-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bundle-budget:
+    name: Bundle Size Budget
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      # ── Baseline (delta reporting) ────────────────────────────────────────
+      # On pull requests, download the most recent bundle-size report from the
+      # target branch so the script can print per-entry deltas.  The step is
+      # informational only: a missing or malformed baseline never fails the job.
+      - name: Download baseline artifact (PR only)
+        if: github.event_name == 'pull_request'
+        uses: dawidd6/action-download-artifact@v9
+        continue-on-error: true
+        with:
+          workflow: bundle-budget.yml
+          branch: ${{ github.base_ref }}
+          name: bundle-size-${{ github.base_ref }}
+          path: baseline-artifact
+          if_no_artifact_found: warn
+
+      - name: Locate baseline file
+        if: github.event_name == 'pull_request'
+        id: baseline
+        run: |
+          if [ -f baseline-artifact/bundle-size-report.json ]; then
+            echo "path=baseline-artifact/bundle-size-report.json" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ── Budget check ─────────────────────────────────────────────────────
+      - name: Check bundle size budgets
+        id: budget
+        run: |
+          BASELINE_ARG=""
+          if [ "${{ steps.baseline.outputs.found }}" = "true" ]; then
+            BASELINE_ARG="--baseline ${{ steps.baseline.outputs.path }}"
+          fi
+          node scripts/check-bundle-size.mjs $BASELINE_ARG
+        # Hard failure: exits 1 when any entry exceeds its budget.
+
+      # ── Step summary ─────────────────────────────────────────────────────
+      - name: Write step summary
+        if: always()
+        run: |
+          if [ ! -f bundle-size-report.json ]; then
+            echo "bundle-size-report.json not found — build may have failed before the check ran." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "## Bundle Size Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Entry point | gzip (KiB) | Budget (KiB) | Status |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|-------------|-----------|--------------|--------|" >> "$GITHUB_STEP_SUMMARY"
+
+          node - <<'EOF'
+          import { readFileSync } from 'node:fs';
+          import { appendFileSync } from 'node:fs';
+
+          const report = JSON.parse(readFileSync('bundle-size-report.json', 'utf8'));
+          const summary = process.env.GITHUB_STEP_SUMMARY;
+
+          for (const e of report.entries) {
+            const kib = (n) => (n / 1024).toFixed(1);
+            const icon = e.pass ? '✅' : '❌';
+            const row = `| \`${e.name}\` | ${kib(e.gzipBytes)} | ${kib(e.budget)} | ${icon} |`;
+            appendFileSync(summary, row + '\n');
+          }
+
+          const allPass = report.entries.every(e => e.pass);
+          appendFileSync(summary, '\n');
+          appendFileSync(summary, allPass
+            ? '**All entry points are within budget.** ✅\n'
+            : '**One or more entry points exceed their budget.** ❌  Review the failed entries above and either optimise the bundle or update the budget with justification.\n'
+          );
+          appendFileSync(summary, `\n_Measured at ${report.timestamp} · gzip level 9_\n`);
+          EOF
+
+      # ── Upload artifact ───────────────────────────────────────────────────
+      - name: Upload bundle size report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # Named after the ref so the baseline download step can find it by
+          # branch name on subsequent PR runs.
+          name: bundle-size-${{ github.ref_name }}
+          path: bundle-size-report.json
+          retention-days: 30
+
+      # Also upload a SHA-stamped copy for precise traceability.
+      - name: Upload SHA-stamped report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-size-${{ github.sha }}
+          path: bundle-size-report.json
+          retention-days: 30
