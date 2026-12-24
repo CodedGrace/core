@@ -20,10 +20,49 @@ Client page (browser) — trigger action → poll result → show status
 | File | Purpose |
 |---|---|
 | `src/sorokitServer.ts` | Server-side helpers: client factory, sign-and-submit, batch fetch |
+| `src/otelSetup.ts` | OpenTelemetry exporter wiring (optional, tree-shaken when unused) |
 | `src/pages/api/payment.ts` | Next.js API route: receives POST, builds, signs, and submits |
 | `src/pages/api/balances.ts` | API route: batch balance fetch for multiple public keys |
 | `src/pages/index.tsx` | Client page: triggers the payment and displays the result |
 | `src/lambda.ts` | Drop-in AWS Lambda / Vercel Edge handler (same logic, different runtime) |
+
+## Balance presentation
+
+The `/api/balances` route returns the raw `accounts` payload **and** a
+`formatted` view that is safe to render directly:
+
+```jsonc
+{
+  "accounts": [/* raw AccountInfo[] — unchanged */],
+  "formatted": [
+    {
+      "publicKey": "G…",
+      "balances": [
+        { "assetType": "native", "assetCode": "XLM", "assetIssuer": null,
+          "assetLabel": "XLM (native)", "amount": "1,234.5" },
+        { "assetType": "credit_alphanum4", "assetCode": "USDC", "assetIssuer": "G…",
+          "assetLabel": "USDC · GABC…WXYZ", "amount": "12.3456789" }
+      ]
+    }
+  ]
+}
+```
+
+The formatted view is built with the public `formatDisplayAmount` /
+`formatDisplayAsset` helpers. `formatDisplayAmount` formats balances as decimal
+strings — it never routes the value through `Number`, so balances that exceed
+`Number.MAX_SAFE_INTEGER` (or carry many decimal places) are preserved exactly.
+`formatDisplayAsset` exposes the asset code with issuer context (abbreviated by
+default) and falls back to a labelled `"Unknown asset"` entry for unrecognized
+asset types.
+
+```ts
+// In this in-repo example the helpers resolve to the source
+// (relative path from src/pages/api/balances.ts):
+import { formatDisplayAmount, formatDisplayAsset } from "../../../../../src/utility";
+// In your own app they are the published package API:
+import { formatDisplayAmount, formatDisplayAsset } from "sorokit-core/utility";
+```
 
 ## Setup
 
@@ -39,11 +78,86 @@ SIGNING_SECRET_KEY=S...
 STELLAR_NETWORK=testnet
 ```
 
+## OpenTelemetry exporter (optional)
+
+`@opentelemetry/api` is a peer dependency — install it only when you want to
+forward metrics and traces to Prometheus, Jaeger, Datadog, or any OTLP-
+compatible backend. The SDK and this example work without it.
+
+```bash
+npm install @opentelemetry/api @opentelemetry/sdk-node
+```
+
+Call `setupTelemetryFromGlobalProviders()` once at server startup (before any
+request is processed):
+
+```ts
+// server.js or _app.tsx (server-side only)
+import { setupTelemetryFromGlobalProviders } from "./src/otelSetup";
+
+await setupTelemetryFromGlobalProviders();
+```
+
+After that every `traceSpan`, `traceTransactionSubmit`, and `traceContractCall`
+call in the SDK automatically forwards spans and metrics through your registered
+OTel providers.
+
+If you hold explicit `Tracer` and `Meter` instances rather than relying on
+global registration, use the `createOtelApiExporterFromProviders` helper shown
+in `src/otelSetup.ts`.
+
 ## Security note
 
 `signTransactionOffline` accepts a raw secret key. Keep it in an environment
 variable and never expose it to the browser. The API routes in this example are
 server-only (`pages/api/`) and Next.js never bundles them into the client.
+
+## Cold-start patterns
+
+Serverless containers pay a one-time initialisation cost on the first request after deployment or after the container goes idle. The `coldStart.ts` module provides three helpers that reduce this overhead.
+
+**Lazy singleton client** — `lazyGetClient()` creates the `SorokitClient` once per container lifetime and reuses it on every warm invocation. This is safe because the client holds no open connections, only configuration.
+
+```ts
+import { lazyGetClient } from "./coldStart";
+
+// First call in the container: creates the client (~cold start).
+// Every subsequent call in the same container: returns the cached instance.
+const client = lazyGetClient();
+```
+
+**Per-request deadline** — `withDeadline(ms)` wraps `AbortController` with a `setTimeout`. Pass the signal to any SDK call that accepts one. Always call `cancel()` in a `finally` block to release the timer.
+
+```ts
+import { withDeadline } from "./coldStart";
+
+const { signal, cancel } = withDeadline(8_000); // 8 s budget
+try {
+  const result = await client.account.getAccountsBatch(keys, { signal });
+  return result;
+} finally {
+  cancel();
+}
+```
+
+**Bounded concurrency** — Pass `concurrency` to `getAccountsBatch` to cap simultaneous upstream requests and avoid triggering rate limits.
+
+```ts
+import { lazyGetClient } from "./coldStart";
+
+const client = lazyGetClient();
+// At most 3 Horizon requests in-flight at any time.
+const result = await client.account.getAccountsBatch(keys, { concurrency: 3 });
+```
+
+**Graceful shutdown** — call `registerShutdown()` once at startup to reset the singleton on `SIGTERM`.
+
+```ts
+import { registerShutdown } from "./coldStart";
+registerShutdown();
+```
+
+The full drop-in example lives in `src/coldStart.ts`. The corresponding test coverage is in `src/tests/coldStart.test.ts`.
 
 ## Running type-checks
 

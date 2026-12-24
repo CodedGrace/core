@@ -1,5 +1,9 @@
 export { AdaptiveRateLimiter, adaptiveRateLimiter, parseRetryAfter } from "./adaptiveRateLimiter";
-export type { AdaptiveRateLimiterOptions, RateLimitState, RateLimitedResponse } from "./adaptiveRateLimiter";
+export type { AdaptiveRateLimiterOptions, RateLimitState, RateLimitedResponse, RateLimitSignal } from "./adaptiveRateLimiter";
+
+// ─── Rate-limit HTTP response helper (#146) ────────────────────────────────
+export { rateLimitSignalToResponse } from "./rateLimitResponse";
+export type { RateLimitHttpResponse } from "./rateLimitResponse";
 export { resolveNetwork } from "./resolveNetwork";
 export type { NetworkOverrides } from "./resolveNetwork";
 export * from "./fallback";
@@ -28,6 +32,15 @@ export { NETWORK_DEFAULTS } from "./config";
 // within the codebase — they delegate to resolveNetwork
 export { getNetwork } from "./getNetwork";
 export { setNetwork } from "./setNetwork";
+export type { SetNetworkOptions } from "./setNetwork";
+
+// ─── Browser-safe network config validator (#132) ──────────────────────────
+export { validateNetworkConfig } from "./validateNetworkConfig";
+export type {
+  NetworkConfigField,
+  NetworkConfigIssue,
+  NetworkConfigValidationResult,
+} from "./validateNetworkConfig";
 
 export { NetworkSwitcher } from "./networkSwitcher";
 export type { CustomNetwork, NetworkOption, NetworkInfo, NetworkStatus, NetworkSwitchListener, NetworkStatusListener, NetworkSwitchUnsubscribe, NetworkSwitcherConfig } from "./networkSwitcher";
@@ -186,8 +199,10 @@ export {
   EndpointPool,
   configureEndpointFailover,
   getEndpointPool,
+  resetEndpointPools,
   createFailoverFetch,
   validateEndpointList,
+  selectByScore,
 } from "./endpointFailover";
 export type {
   EndpointHealth,
@@ -207,4 +222,9 @@ export type {
   Endpoint,
   EndpointHealthResult,
   EndpointRegistryConfig,
+  EndpointHealthScore,
 } from "./endpointRegistry";
+
+// ─── Request Deduplication (#76) ─────────────────────────────────────────────
+export { createRequestDeduplicator } from "./requestDedup";
+export type { DedupConfig, RequestDeduplicator } from "./requestDedup";

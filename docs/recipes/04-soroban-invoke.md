@@ -151,9 +151,22 @@ console.log("Contract call confirmed. Tx hash:", executed.data);
 ### Error handler
 
 ```ts
+import { decodeContractError, ROUTER_CONTRACT_ERRORS } from "sorokit-core";
 import type { SorokitError } from "sorokit-core";
 
 function handleInvokeError(error: SorokitError): void {
+  // Decode custom contract failure codes and extract remediation guidance
+  const decoded = decodeContractError(error.cause ?? error, ROUTER_CONTRACT_ERRORS);
+  if (decoded.decoded) {
+    console.error(`Contract Error [${decoded.code}]:`, decoded.message);
+    if (decoded.remediation) {
+      console.info("Suggested remediation:", decoded.remediation);
+    }
+    if (decoded.diagnostic) {
+      console.debug("Diagnostic context:", decoded.diagnostic);
+    }
+  }
+
   switch (error.code) {
     case "CONTRACT_NOT_FOUND":
       console.error("The contract does not exist or is archived:", error.message);
@@ -219,6 +232,34 @@ for (const event of events) {
     console.log("Transfer event:", decoded.data);
   }
 }
+```
+
+## Encoding and decoding typed ABI values
+
+For structured arguments or parsing complex return values, use `encodeAbiValue` and `decodeAbiValue`. They support nested vectors, maps, structs, and full-range integers (`u32` through `i128`):
+
+```ts
+import { encodeAbiValue, decodeAbiValue } from "sorokit-core";
+
+// Encode a typed struct argument
+const structDesc = {
+  type: "struct",
+  fields: [
+    { name: "recipient", type: "string" },
+    { name: "amount", type: "u128" },
+    { name: "tags", type: { type: "vec", elementType: "string" } },
+  ],
+};
+
+const scVal = encodeAbiValue(structDesc, {
+  recipient: "GDST...",
+  amount: 1000000000n,
+  tags: ["royalty", "escrow"],
+});
+
+// Decode back to native JavaScript data structures
+const decoded = decodeAbiValue(scVal, structDesc);
+console.log(decoded.recipient, decoded.amount, decoded.tags);
 ```
 
 ## Testing tips

@@ -47,9 +47,27 @@ if (result.status === "error") {
 }
 ```
 
+## Request Deduplication and Cancellation Safety
+
+Sorokit Core supports request deduplication (`createRequestDeduplicator`, `deduplicateRequest`) to coalesce concurrent identical read requests (e.g. `account.get`, `transaction.getStatus`, `soroban.simulate`).
+
+### Cancellation Race Invariants
+- **Independent Signals**: Each consumer provides its own `AbortSignal`. When one consumer cancels or times out, that caller's promise rejects immediately with the abort reason without affecting or corrupting other awaiting callers.
+- **Shared Request Preservation**: The underlying shared network request continues as long as at least one consumer remains subscribed.
+- **Full Cleanup on Complete Cancellation**: When all consumers cancel, the underlying request's abort controller triggers and in-flight state is cleaned up.
+- **Error Propagation**: If the shared fetcher rejects with an error, all active subscribers receive the rejection and resources are released.
+
 ## Extension guidance
 
 New workflows should compose existing builders and validators rather than create a second transaction-construction path. Policy modules should decide whether an operation is permitted before construction. Analysis modules should remain deterministic and side-effect free whenever possible. Network-dependent modules should use the shared server factory and classify failures through the shared error helpers.
+
+## Server-Side Rendering (SSR) & Build Safety
+
+All public package exports and subpaths (`sorokit-core`, `sorokit-core/wallet`, `sorokit-core/account`, etc.) are guaranteed safe to import and evaluate in Node.js server environments without requiring browser globals (`window`, `document`, `navigator`, `localStorage`).
+
+- **No top-level browser evaluation**: Module loading never accesses global DOM objects.
+- **Graceful adapter degradation**: Browser-only wallet adapters (`FreighterAdapter`, `LobstrAdapter`, `XBullAdapter`, `HanaAdapter`, `AlbedoAdapter`, `RabetAdapter`) evaluate cleanly on the server; their `isAvailable()` method synchronously returns `false`, and `.connect()` returns `SorokitErrorCode.WALLET_BROWSER_ONLY` without throwing unhandled exceptions.
+- **Automated verification**: SSR import safety across all public entry points is enforced via automated smoke tests (`src/tests/ssrImportSmoke.test.ts`).
 
 ## Migration from direct Stellar SDK usage
 
