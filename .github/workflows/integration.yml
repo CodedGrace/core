@@ -1,0 +1,68 @@
+name: Integration Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  integration:
+    name: Redis + Mock RPC Integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+      mock-rpc:
+        image: mockserver/mockserver:5.15.0
+        ports:
+          - 1080:1080
+        options: >-
+          --health-cmd "curl -sf http://localhost:1080/mockserver/status"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Upload mock RPC expectations
+        run: |
+          curl -s -X PUT "http://localhost:1080/mockserver/expectation" \
+            -H "Content-Type: application/json" \
+            -d @tests/fixtures/mock-rpc-expectations.json
+
+      - name: Run integration tests
+        run: yarn test --reporter=verbose --testPathPattern='integration'
+        env:
+          REDIS_URL: redis://localhost:6379
+          RPC_MOCK_URL: http://localhost:1080
+          RUN_INTEGRATION: "true"
+          NODE_OPTIONS: "--max-old-space-size=4096"

@@ -1,0 +1,31 @@
+version: "3.9"
+
+# Default profile: nothing.
+# Use `--profile integration` to start Redis and the mock RPC sidecar.
+
+services:
+  redis:
+    image: redis:7-alpine
+    profiles: [integration]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  mock-rpc:
+    image: mockserver/mockserver:5.15.0
+    profiles: [integration]
+    ports:
+      - "1080:1080"
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/mock-rpc-expectations.json
+    volumes:
+      - ./tests/fixtures/mock-rpc-expectations.json:/config/mock-rpc-expectations.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:1080/mockserver/status || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
