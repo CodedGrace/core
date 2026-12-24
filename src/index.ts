@@ -2171,6 +2171,14 @@ export type {
   NetworkCapabilities,
   NetworkCapabilityCheckOptions,
 } from "./soroban/networkCapabilities";
+export {
+  NetworkCapabilityCache,
+  buildCapabilityCacheKey,
+  sharedNetworkCapabilityCache,
+} from "./soroban/networkCapabilityCache";
+export type {
+  NetworkCapabilityCacheOptions,
+} from "./soroban/networkCapabilityCache";
 
 // ─── Account health score and risk assessment (#590) ──────────────────────────
 export {
