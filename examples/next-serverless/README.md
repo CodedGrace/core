@@ -106,6 +106,19 @@ If you hold explicit `Tracer` and `Meter` instances rather than relying on
 global registration, use the `createOtelApiExporterFromProviders` helper shown
 in `src/otelSetup.ts`.
 
+The handler validates startup settings before creating a client. Endpoint
+overrides and timeout values are optional:
+
+```bash
+HORIZON_URL=https://horizon-testnet.stellar.org
+RPC_URL=https://soroban-testnet.stellar.org
+DEFAULT_TIMEOUT_MS=10000
+```
+
+Validation reports the specific invalid field (`STELLAR_NETWORK`,
+`HORIZON_URL`, `RPC_URL`, or `DEFAULT_TIMEOUT_MS`) without printing credential
+values. Invalid settings fail before the handler serves requests.
+
 ## Security note
 
 `signTransactionOffline` accepts a raw secret key. Keep it in an environment
