@@ -1231,6 +1231,19 @@ export {
   renewContractStorage,
 } from "./soroban/storageExpiration";
 
+// ─── TTL-aware contract data classification (#320 guide) ────────────────────
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+} from "./soroban/contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ReadContractDataWithTtlOptions,
+} from "./soroban/contractDataTtl";
+
 // ─── Response system ──────────────────────────────────────────────────────────
 
 // ─── Transaction scheduler (#453) ────────────────────────────────────────────
