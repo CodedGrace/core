@@ -1,4 +1,13 @@
 export { getWalletCapabilities, WALLET_CAPABILITY_IDS } from "./capabilities";
+export {
+  getAdapterSetupGuide,
+  getAllAdapterSetupGuides,
+} from "./adapterSetupGuide";
+export type {
+  AdapterReadiness,
+  SetupStep,
+  AdapterSetupGuide,
+} from "./adapterSetupGuide";
 export { connectWallet } from "./connect";
 export { disconnectWallet } from "./disconnect";
 export { WalletConnectionManager } from "./connection";
