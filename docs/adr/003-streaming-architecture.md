@@ -27,3 +27,4 @@ for await (const event of eventStream) {
 ## Consequences
 *   We must implement automatic reconnection logic with exponential backoff for all streams.
 *   State must be designed to be eventually consistent, accommodating potential out-of-order events or missed messages during disconnects.
+*   Browser tabs must be able to suspend streams while backgrounded (#280): the opt-in visibility lifecycle (`createVisibilityAwareStream`, plus `pauseWhenHidden` on the account/transaction subscriptions) aborts the active run when the page is hidden and restarts it exactly once on visible, keeping cursors and deduplication state in the caller's closure so resumes continue rather than replay. Non-browser hosts receive a typed `INVALID_CONFIG` error result instead of a silently degraded handle.

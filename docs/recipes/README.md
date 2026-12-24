@@ -27,6 +27,12 @@ Branch on `result.status` — never wrap these calls in `try/catch`.
 | 13 | [Real-time balance alerts and streaming](./13-balance-alerts-streaming.md) | React to balance changes without polling yourself |
 | 14 | [Contract deployment with validation](./14-contract-deployment.md) | Deploy a Soroban WASM with pre-flight checks |
 | 15 | [Fee estimation and surge pricing](./15-fee-estimation.md) | Estimate fees accurately before building a transaction |
+| 16 | [Flash loan pattern](./16-flash-loan-pattern.md) | Borrow, arbitrage, and repay inside one contract transaction |
+| 17 | [Bridge integration](./17-bridge-integration.md) | Move assets across networks with validation |
+| 18 | [Staking rewards](./18-staking-rewards.md) | Claim and track staking payouts |
+| 19 | [DEX routing](./19-dex-routing.md) | Route swaps across liquidity pools |
+| 20 | [NFT minting](./20-nft-minting.md) | Mint and manage Soroban NFTs |
+| 21 | [Visibility-aware streams](./21-visibility-aware-streams.md) | Pause/resume streams when the page is hidden (#280) |
 
 ---
 

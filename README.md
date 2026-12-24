@@ -488,6 +488,48 @@ for await (const result of client.transaction.stream(publicKey, {
 }
 ```
 
+### Pause streams when the tab is hidden
+
+Long-lived tabs waste Horizon requests while backgrounded. Opting into
+`pauseWhenHidden` on an event subscription pauses the polling/SSE run when the
+page becomes hidden and resumes it once — with a fresh signal — when the page
+becomes visible again. Deduplication state and cursors are retained across the
+pause, so a resume never replays events or registers a second listener:
+
+```ts
+import { subscribeToAccountEvents } from "sorokit-core";
+
+const unsubscribe = subscribeToAccountEvents(
+  horizonUrl,
+  publicKey,
+  ["balance_updated"],
+  (event) => renderBalances(event.account),
+  { polling: { intervalMs: 5_000 }, pauseWhenHidden: true },
+);
+
+// Removes the visibilitychange listener and aborts any active run.
+unsubscribe();
+```
+
+For streams you own, wrap them with `createVisibilityAwareStream`, or drive
+custom pause/resume hooks with `createVisibilityLifecycle`. Both resolve the
+page `document` lazily and return an `INVALID_CONFIG` error result when no
+browser document exists, so SSR and Node callers can branch on
+`result.status` instead of receiving a silently degraded handle:
+
+```ts
+import { createVisibilityAwareStream } from "sorokit-core";
+
+const stream = createVisibilityAwareStream({
+  start: (signal) => consumeStream(lastCursor, signal),
+});
+if (stream.status === "error") console.warn(stream.error.message);
+else window.addEventListener("pagehide", () => stream.data.dispose());
+```
+
+See [the visibility-aware streams recipe](docs/recipes/21-visibility-aware-streams.md)
+for configuration, failure behavior, and test patterns.
+
 ### HTTP connection pooling
 
 Configure a bounded per-origin pool before creating Horizon or Soroban servers.
@@ -736,6 +778,7 @@ Examples are type-checked against the SDK source with `npm run typecheck:example
 - ✅ **Multi-Signature Support** - Build and manage multi-sig transactions
 - ✅ **Path Payments** - Advanced path payment calculations
 - ✅ **Transaction History** - Export and query historical transactions with flexible formats
+- ✅ **Visibility-Aware Streams** - Opt-in pause/resume of account and transaction subscriptions when a browser tab is hidden, with a typed error result outside browsers (#280)
 - ✅ **Wallet Adapters** - Hana and SWK signing adapters for extended wallet support
 - ✅ **Balance Alerts** - Monitor account balance changes in real-time
 - ✅ **Activity Summaries** - Aggregate account activity metrics and analytics
