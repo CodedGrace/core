@@ -186,3 +186,12 @@ switch (domain) {
     console.error("Unknown error:", result.error);
 }
 ```
+
+---
+
+## Quick decision guide
+
+For a concise, copy-paste decision workflow — narrowing, retryable versus
+terminal policy, safe user messaging, and avoiding success-shaped fallbacks —
+see the [SorokitResult error decision guide](./sorokit-result-decision-guide.md).
+
