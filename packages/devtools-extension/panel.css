@@ -5,8 +5,48 @@ body {
   color: #1b1b1b;
 }
 
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 4px;
+  z-index: 100;
+  background: #005fcc;
+  color: #ffffff;
+  padding: 4px 8px;
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 8px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid #005fcc;
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
 #toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
@@ -14,19 +54,49 @@ body {
   background: #f6f6f6;
 }
 
+#category-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+#category-tabs button[role="tab"] {
+  border: 1px solid #ccc;
+  background: #ffffff;
+  color: #1b1b1b;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#category-tabs button[role="tab"][aria-selected="true"] {
+  background: #005fcc;
+  border-color: #004ba0;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pause-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 #filter {
   flex: 1;
+  min-width: 160px;
   padding: 3px 6px;
 }
 
 #count {
-  color: #777;
+  color: #555;
   white-space: nowrap;
 }
 
 #layout {
   display: flex;
-  height: calc(100vh - 33px);
+  height: calc(100vh - 38px);
 }
 
 #timeline {
@@ -39,7 +109,7 @@ body {
 }
 
 #timeline li {
-  padding: 4px 8px;
+  padding: 5px 8px;
   border-bottom: 1px solid #eee;
   cursor: pointer;
   display: flex;
@@ -55,6 +125,10 @@ body {
   background: #d9ecff;
 }
 
+#timeline li:focus-visible {
+  outline-offset: -2px;
+}
+
 #timeline li .badge {
   font-size: 10px;
   font-weight: 600;
@@ -65,22 +139,42 @@ body {
 
 .badge.start {
   background: #e0e0e0;
-  color: #444;
+  color: #333;
 }
 
 .badge.ok {
   background: #d7f5dd;
-  color: #1a7431;
+  color: #145c27;
 }
 
 .badge.error {
   background: #fbdada;
-  color: #9c1c1c;
+  color: #8a1616;
 }
 
 #timeline li .duration {
-  color: #888;
+  color: #555;
   margin-left: auto;
+}
+
+#details-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border-bottom: 1px solid #eee;
+  background: #fafafa;
+}
+
+#details-title {
+  font-weight: 600;
 }
 
 #details {

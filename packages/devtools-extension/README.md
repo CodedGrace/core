@@ -63,6 +63,21 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Keyboard navigation and accessibility
+
+Every primary action in the DevTools panel is reachable without pointer input, with visible `:focus-visible` focus indicators (including `forced-colors` support) and predictable focus order:
+
+1. **Skip link** (`Tab` on panel load) jumps directly to the operation timeline.
+2. **Category tabs (`All`, `Network`, `Transaction`, `Contract`, `Wallet`)** use roving `tabindex` (`role="tablist"`): use `ArrowLeft`, `ArrowRight`, `Home`, and `End` to switch categories and inspect network, transaction, contract, or wallet operations.
+3. **Toolbar controls** (`Clear`, `Pause`, `Filter`) follow in logical `Tab` order. Press `/` anywhere outside a text input to focus the filter input, and `Escape` inside the filter input to clear the query.
+4. **Operation timeline (`role="listbox"`)** uses roving `tabindex` (`role="option"`):
+   - `ArrowDown` / `ArrowUp` — select and focus the next/previous event.
+   - `Home` / `End` — jump to the first/last visible event.
+   - `Space` — select the focused event while staying in the timeline.
+   - `Enter` — open the selected event and move focus into the details pane.
+   - Focus is preserved on the focused event row when new events stream in.
+5. **Details pane (`role="region"`)** exposes a focusable `<pre>` viewer and a keyboard-reachable `Copy details` button (which announces clipboard errors honestly if unavailable). Press `Escape` anywhere in the details pane to return focus to the active timeline item.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't

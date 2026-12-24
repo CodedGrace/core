@@ -1,21 +1,72 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>sorokit-core</title>
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <div id="toolbar">
-      <button id="clear">Clear</button>
-      <label><input type="checkbox" id="pause" /> Pause</label>
-      <input id="filter" type="text" placeholder="Filter by operation, module, or error code..." />
-      <span id="count">0 events</span>
-    </div>
-    <div id="layout">
-      <ul id="timeline"></ul>
-      <pre id="details">Select an event to see full context.</pre>
-    </div>
+    <a href="#timeline" id="skip-to-timeline" class="skip-link">
+      Skip to operation timeline
+    </a>
+
+    <header id="toolbar" role="toolbar" aria-label="Sorokit DevTools controls">
+      <div id="category-tabs" role="tablist" aria-label="Operation category">
+        <button type="button" role="tab" data-category="all" aria-selected="true" tabindex="0">
+          All
+        </button>
+        <button type="button" role="tab" data-category="network" aria-selected="false" tabindex="-1">
+          Network
+        </button>
+        <button type="button" role="tab" data-category="transaction" aria-selected="false" tabindex="-1">
+          Transaction
+        </button>
+        <button type="button" role="tab" data-category="contract" aria-selected="false" tabindex="-1">
+          Contract
+        </button>
+        <button type="button" role="tab" data-category="wallet" aria-selected="false" tabindex="-1">
+          Wallet
+        </button>
+      </div>
+
+      <button id="clear" type="button" aria-label="Clear captured events">Clear</button>
+      <label for="pause" class="pause-label">
+        <input type="checkbox" id="pause" /> Pause
+      </label>
+      <input
+        id="filter"
+        type="search"
+        aria-label="Filter operations"
+        placeholder="Filter by operation, module, or error code... (/)"
+      />
+      <span id="count" role="status" aria-live="polite">0 events</span>
+    </header>
+
+    <main id="layout">
+      <ul
+        id="timeline"
+        role="listbox"
+        aria-label="SDK operation timeline"
+        tabindex="0"
+      ></ul>
+
+      <section id="details-panel" role="region" aria-label="Operation details">
+        <div id="details-header">
+          <span id="details-title">Event details</span>
+          <button
+            id="copy-details"
+            type="button"
+            aria-label="Copy selected event details"
+            disabled
+          >
+            Copy details
+          </button>
+        </div>
+        <pre id="details" tabindex="0">Select an event to see full context.</pre>
+      </section>
+    </main>
+
+    <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
     <script src="panel.js"></script>
   </body>
 </html>
