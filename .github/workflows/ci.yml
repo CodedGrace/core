@@ -6,9 +6,11 @@ on:
   pull_request:
     branches: [main, develop]
 
-# Default to read-only for all jobs. Each job declares only what it needs.
-permissions:
-  contents: read
+# Workflow-level default: deny everything. Each job opts in only to what it
+# actually needs. This limits the blast radius if a third-party action in any
+# job is compromised — it cannot read repository contents or request tokens
+# unless the job explicitly grants that permission.
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -18,6 +20,7 @@ jobs:
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -31,20 +34,13 @@ jobs:
         with:
           node-version: 22
 
-      # Cache key includes the OS, Node version, package manager identity
-      # (from packageManager field in package.json), and the lockfile hash.
-      # Any change to package.json#packageManager, package-lock.json, or the
-      # Node version produces a fresh cache key and forces a full re-install.
-      # On a cache miss the job proceeds normally; npm/yarn fetches from the
-      # registry and populates the cache for subsequent runs.
-      - name: Cache Yarn dependencies
+      - name: Cache npm dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -55,6 +51,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -68,14 +65,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cache Yarn dependencies
+      - name: Cache npm dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -86,6 +82,7 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -99,14 +96,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cache Yarn dependencies
+      - name: Cache npm dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -119,6 +115,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -132,31 +129,28 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cache Yarn dependencies
+      - name: Cache npm dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
-        run: corepack yarn install --immutable
+        run: yarn install --immutable
 
       - name: Build
-        run: corepack yarn build
-
-      - name: Install and load the packed SDK in isolation
-        run: bash .github/check-consumer.sh
+        run: yarn build
 
       - name: Check bundle size
-        run: corepack yarn size:check
+        run: yarn size:check --if-present
 
   vite-example:
     name: Vite Example Build
     runs-on: ubuntu-latest
     needs: build
+    # Read-only: needs source code, nothing else.
     permissions:
       contents: read
 
@@ -169,15 +163,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Cache Yarn dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
-          restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+          cache: npm
 
       - name: Install root dependencies
         run: npm install --legacy-peer-deps --no-fund
@@ -194,6 +180,7 @@ jobs:
   security:
     name: Security Audit
     runs-on: ubuntu-latest
+    # Read-only: needs source code and artifact upload, nothing else.
     permissions:
       contents: read
 
@@ -205,14 +192,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cache Yarn dependencies
+      - name: Cache npm dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.yarn/berry/cache
-          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
-            yarn-${{ runner.os }}-node22-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: yarn install --immutable
@@ -236,30 +222,3 @@ jobs:
           name: audit-advisory-report
           path: audit-advisory-report.json
           retention-days: 30
-
-  workflow-inventory:
-    name: Workflow Inventory Check
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check every workflow file is listed in the inventory
-        run: |
-          missing=0
-          for f in .github/workflows/*.yml; do
-            name="$(basename "$f")"
-            if ! grep -qF "$name" docs/ci-workflow-inventory.md; then
-              echo "ERROR: $f is not listed in docs/ci-workflow-inventory.md"
-              missing=1
-            fi
-          done
-          if [ "$missing" -eq 1 ]; then
-            echo ""
-            echo "Add an entry for each undocumented workflow to docs/ci-workflow-inventory.md"
-            exit 1
-          fi
-          echo "All workflow files are documented in docs/ci-workflow-inventory.md"

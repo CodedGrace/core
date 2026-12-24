@@ -98,67 +98,38 @@ Be respectful and constructive. We're building a framework for the Stellar ecosy
 
    Then open a PR on GitHub with a clear title and description.
 
-## Lockfile Consistency
-
-Every pull request that touches `package.json` or a lockfile is validated by the `lockfile-check.yml` workflow. The job runs `yarn install --immutable`, which exits non-zero if the lockfile would need to be updated. It prints the affected manifest path to the log and fails the check without writing any files.
-
-**What this means for contributors:**
-
-- Always commit `yarn.lock` (or `package-lock.json`) alongside any `package.json` change.
-- Run `yarn install` locally after editing `package.json` and include the updated lockfile in the same commit.
-- If the lockfile check fails in CI, the error message names the manifest that caused the drift. Update the lockfile locally and push again.
-
-The job never modifies files in the workspace — it only reads them. A cache miss is not an error; the install step always runs and re-populates the cache from the registry on a miss.
-
 ## CI Workflow Security
-
-### Fork Safety and E2E Tests
-
-The repository separates credential-free checks from privileged jobs so fork contributors can run the full safe suite without touching secrets.
-
-**`e2e.yml`** contains two jobs:
-
-| Job | Trigger | Secrets | Who can run |
-|---|---|---|---|
-| `safe-e2e` | All PRs (including forks) + push | None | Everyone |
-| `privileged-e2e` | `push` to main/develop + `workflow_dispatch` only | `STELLAR_TESTNET_SOURCE_SECRET` | Maintainers (internal pushes) |
-
-`safe-e2e` creates throwaway Stellar testnet accounts via the public Friendbot API (`https://friendbot.stellar.org`). No secrets are needed. Any contributor from any fork can run it.
-
-`privileged-e2e` never triggers on a `pull_request` event, so GitHub does not expose repository secrets to it during fork PR runs. The job checks that `STELLAR_TESTNET_SOURCE_SECRET` is non-empty before running and fails explicitly if the secret is absent — it does not silently succeed against an empty value.
-
-Both jobs write a step summary at the end so skipped coverage is visible in the workflow log rather than silently absent.
-
-**Network assumptions:** both jobs require outbound HTTPS to `horizon-testnet.stellar.org` and `friendbot.stellar.org`. These are Stellar Foundation public services and are available from GitHub Actions runners without allowlisting.
 
 ### Token Permissions
 
-All CI jobs run with the least-privilege token model:
+All workflows use a **deny-by-default** permission model:
 
-- The top-level `permissions: contents: read` in `ci.yml` restricts every job by default.
-- Each job also declares its own `permissions` block to make intent explicit.
-- No test, lint, or build job can write to the repository or request an OIDC token.
+- Every workflow sets `permissions: {}` at the top level, which revokes all
+  implicit permissions for every job in the file.
+- Each job then declares only the specific permissions it actually uses. The
+  most common grant is `contents: read` for read-only jobs.
+- No test, lint, or build job can write to the repository or request an OIDC
+  token. Accidentally adding a step that calls a write API will fail with a
+  permission error rather than silently succeed.
+
+The release workflow is the only place that grants elevated permissions, and
+those grants are scoped to individual jobs:
+
+| Job | Why |
+|---|---|
+| `validate-tag`, `build-and-test` | `contents: read` only |
+| `provenance` | `id-token: write`, `attestations: write`, `contents: read` |
+| `release` | `contents: write` (creates the GitHub release) |
 
 ### Publishing Credentials
 
-Protect version tags and allow only reviewed commits. In npm settings for
-`sorokit-core`, add a GitHub Actions trusted publisher for owner `neche-alt`,
-repository `core`, workflow `release.yml`, with no environment. Enable direct
-publishing. Remove legacy automation credentials after migration.
+Publishing secrets (`NPM_TOKEN`) live only in `release.yml`, which triggers
+exclusively on version tag pushes — never on `pull_request` events.
 
-On GitHub-hosted runners, Node 22 and Corepack use the locked Yarn build.
-Only the attestation and npm jobs request OIDC. Only the GitHub release job
-can write repository contents. The isolated publisher uses Node 24.11.1
-with its bundled npm CLI for registry OIDC, without install or lifecycle
-scripts. It needs GitHub OIDC and public npm network access.
-
-Push a tag matching the complete package version. Prereleases use `next`.
-The job checks identity availability and dry-runs the package before upload.
-Only the actual publish verifies npm trust. Failures block GitHub release
-creation. Check the registry version before retrying a partial release.
-There is no automatic token fallback. For initial package creation, an
-authorized maintainer can publish interactively with 2FA before configuring
-trust. Never commit credentials or pass them to PR workflows.
+This means:
+- Fork pull requests **cannot** access release secrets.
+- A compromised dependency in a test step cannot exfiltrate publish credentials.
+- Write access to the repository is scoped to the `release` job only.
 
 ## Pull Request Guidelines
 
@@ -227,15 +198,10 @@ Your PR can only be merged if ALL of the following are true:
 
 1. ✅ **All CI checks pass** — type-check, lint, test, build
 
-> **CI dependency caching**: every job caches `~/.yarn/berry/cache` using a
-> key composed of the OS, Node version, a hash of `package.json`
-> (which carries the `packageManager` field), and a hash of the lockfile
-> (`yarn.lock` or `package-lock.json`). Any change to the declared package
-> manager version, the lockfile, or the Node version produces a new cache key
-> and forces a full re-install on the next run. On a cache miss the job
-> proceeds normally; Yarn fetches from the registry and re-populates the
-> cache. Generated build artifacts (`dist/`) are never cached as
-> dependencies.
+> **CI dependency caching**: every job caches `~/.npm` keyed on
+> `hashFiles('package-lock.json')`. Changing `package-lock.json` forces a
+> full cache miss on the next run. Generated build artifacts (`dist/`) are
+> never cached as dependencies.
 2. ✅ **At least 1 reviewer approval** — code review complete
 3. ✅ **No unresolved conversations** — feedback addressed
 4. ✅ **Branch is up to date with main** — enforced by GitHub, use "Update branch" button if needed

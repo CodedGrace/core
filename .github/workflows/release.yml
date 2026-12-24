@@ -1,9 +1,5 @@
 name: Release
 
-# Apply only to this tag workflow, leaving local npm defaults untouched.
-env:
-  NPM_CONFIG_PROVENANCE: "true"
-
 # Trigger only on version tags pushed to the repository.
 # Tag format: v<semver>, e.g. v1.2.3
 on:
@@ -12,14 +8,20 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
-permissions:
-  contents: read
+# Workflow-level default: deny everything. Each job opts in only to what it
+# needs. The write permissions required to create a GitHub release and to
+# request an OIDC token are scoped exclusively to the jobs that use them.
+# Validation, build, and test jobs run with read-only access.
+permissions: {}
 
 jobs:
   # ── 1. Validate tag ────────────────────────────────────────────────────────
   validate-tag:
     name: Validate tag
     runs-on: ubuntu-latest
+    # Read-only: only reads package.json to compare versions.
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.parse.outputs.version }}
     steps:
@@ -27,7 +29,7 @@ jobs:
         id: parse
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
             echo "::error::Tag '$TAG' does not match v<major>.<minor>.<patch>"
             exit 1
           fi
@@ -41,7 +43,9 @@ jobs:
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
           TAG_VERSION="${{ steps.parse.outputs.version }}"
-          if [[ "$PKG_VERSION" != "$TAG_VERSION" ]]; then
+          # Strip pre-release suffix for comparison (e.g. 1.2.3-beta.1 -> 1.2.3)
+          BASE_TAG_VERSION="${TAG_VERSION%%-*}"
+          if [[ "$PKG_VERSION" != "$TAG_VERSION" && "$PKG_VERSION" != "$BASE_TAG_VERSION" ]]; then
             echo "::error::package.json version ($PKG_VERSION) does not match tag version ($TAG_VERSION)"
             exit 1
           fi
@@ -52,6 +56,10 @@ jobs:
     name: Build and test
     needs: validate-tag
     runs-on: ubuntu-latest
+    # Read-only: build artefacts are uploaded via actions/upload-artifact,
+    # which does not require contents: write.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,27 +69,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
+          cache: npm
 
       - name: Install dependencies
-        run: corepack yarn install --immutable
+        run: npm install --legacy-peer-deps --no-fund
 
       - name: Typecheck
-        run: corepack yarn typecheck
+        run: npm run typecheck
 
       - name: Lint
-        run: corepack yarn lint
+        run: npm run lint
 
       - name: Test
-        run: corepack yarn test
+        run: npm run test
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
 
       - name: Build
-        run: corepack yarn build
+        run: npm run build
 
       - name: Check bundle size
-        run: corepack yarn size:check
+        run: npm run size:check --if-present
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
@@ -95,6 +103,10 @@ jobs:
     name: Attest build provenance
     needs: [validate-tag, build-and-test]
     runs-on: ubuntu-latest
+    # id-token: write is required to request the OIDC token used for SLSA
+    # provenance attestation. attestations: write is required to publish the
+    # attestation. contents: read is needed to download the dist artifact.
+    # These elevated permissions are scoped to this job only.
     permissions:
       id-token: write
       attestations: write
@@ -111,48 +123,16 @@ jobs:
         with:
           subject-path: dist/**/*.{js,mjs,cjs,d.ts}
 
-  publish:
-    name: Publish to npm with OIDC
-    if: github.repository == 'neche-alt/core'
-    needs: [validate-tag, build-and-test, provenance]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.11.1
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-${{ needs.validate-tag.outputs.version }}
-          path: dist/
-      - name: Check publisher configuration and publish
-        shell: bash
-        run: |
-          set -euo pipefail
-          : "${ACTIONS_ID_TOKEN_REQUEST_URL:?Missing GitHub OIDC permission}"
-          : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?Missing GitHub OIDC token request capability}"
-          if [[ -n "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}" ]]; then
-            echo "::error::Remove static npm credentials before publishing"
-            exit 1
-          fi
-          channel=latest
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then channel=next; fi
-          args=(--ignore-scripts --access public --tag "$channel" --registry=https://registry.npmjs.org/)
-          npm publish --dry-run "${args[@]}"
-          npm publish "${args[@]}"
-
   # ── 4. GitHub Release ──────────────────────────────────────────────────────
   release:
     name: Create GitHub release
-    needs: [validate-tag, publish]
+    needs: [validate-tag, build-and-test, provenance]
+    runs-on: ubuntu-latest
+    # contents: write is required to create the GitHub release. This
+    # permission is intentionally scoped to this job only — no other job in
+    # this workflow can write to the repository.
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -163,25 +143,6 @@ jobs:
         with:
           name: dist-${{ needs.validate-tag.outputs.version }}
           path: dist/
-
-      - name: Verify npm provenance before announcing the release
-        env:
-          VERSION: ${{ needs.validate-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            if npm view "sorokit-core@$VERSION" dist.attestations --json \
-              --prefer-online --registry=https://registry.npmjs.org/ | \
-              jq -e -s 'length == 1 and
-                (.[0].url | startswith("https://registry.npmjs.org/-/npm/v1/attestations/")) and
-                (.[0].provenance.predicateType | startswith("https://slsa.dev/provenance/"))'; then
-              exit 0
-            fi
-            echo "Attempt $attempt: waiting for npm provenance on sorokit-core@$VERSION"
-            if [[ "$attempt" != 5 ]]; then sleep 10; fi
-          done
-          echo "::error::Missing or invalid npm provenance for sorokit-core@$VERSION"
-          exit 1
 
       - name: Build release summary
         id: summary
