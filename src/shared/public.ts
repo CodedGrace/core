@@ -35,18 +35,12 @@ export {
 } from "./mainnetSafety";
 
 export {
-  getRuntimeContext,
-  assertNotBrowser,
-  assertNotServer,
-  assertConfigSafe,
-  SERVER_ONLY_GLOBALS,
-  BROWSER_ONLY_GLOBALS,
-} from "./environment";
-export type { RuntimeContext } from "./environment";
-
-export { presentError, presentResult } from "./errorPresentation";
+  groupRpcErrors,
+  classifyRpcError,
+} from "./rpcErrorGroup";
 export type {
-  PresentedError,
-  ErrorPresentationAction,
-  ErrorPresentationSeverity,
-} from "./errorPresentation";
+  RpcErrorCategory,
+  RpcErrorCategoryMeta,
+  RpcErrorGroup,
+  RpcErrorGroupResult,
+} from "./rpcErrorGroup";
