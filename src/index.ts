@@ -512,6 +512,21 @@ export type {
   SigningRequest,
   SigningStatus,
 } from "./transaction/signingCoordinator";
+export {
+  buildMultiSigProgressView,
+  buildMultiSigProgressFromSigningRequest,
+} from "./transaction/multiSigProgress";
+export type {
+  MultiSigSignerStatus,
+  MultiSigCollectionStatus,
+  MultiSigSignerDescriptor,
+  MultiSigSignerFailure,
+  MultiSigProgressInput,
+  MultiSigSignerProgressItem,
+  MultiSigProgressA11y,
+  MultiSigProgressView,
+  SigningRequestProgressOptions,
+} from "./transaction/multiSigProgress";
 
 // ─── Time-locked transaction scheduling (#587) ────────────────────────────────
 export {
