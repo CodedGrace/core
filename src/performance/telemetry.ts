@@ -60,12 +60,18 @@ import type {
   OtelMetricRecord,
   OtelMetricSummary,
   SpanData,
+  SpanKind,
+  SpanStatusCode,
   StartSpanOptions,
   TelemetryExporter,
 } from "../shared/openTelemetry";
 import { generateTraceId } from "../shared/utils";
 import { err, ok, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
+
+// Re-exported so consumers can type the `customExporter` field of
+// {@link TelemetryConfig} without reaching into the shared internals.
+export type { TelemetryExporter } from "../shared/openTelemetry";
 
 // ─── Public Types ───────────────────────────────────────────────────────────
 
@@ -85,6 +91,13 @@ export type TelemetryExporterType =
 export interface TelemetryConfig {
   /** Logical name of the instrumented service, e.g. `"my-app"`. */
   serviceName: string;
+
+  /**
+   * Whether telemetry instrumentation is enabled.
+   * When false, telemetry operations become immediate zero-overhead no-ops.
+   * @default true
+   */
+  enabled?: boolean | undefined;
 
   /** Version of the instrumented service. @default "0.1.0" */
   serviceVersion?: string | undefined;
@@ -117,6 +130,17 @@ export interface TelemetryConfig {
    * unauthenticated OTLP.
    */
   apiKey?: string | undefined;
+
+  /**
+   * A pre-built exporter to send spans and metrics to, taking precedence over
+   * the built-in Jaeger/Datadog/OTLP/console/memory selection driven by
+   * `exporter`. Use this to wire a custom backend — most notably the official
+   * OpenTelemetry JS API bridge built by {@link createOtelApiExporter}, which
+   * forwards SDK spans/metrics to a host-configured `TracerProvider` /
+   * `MeterProvider` and on to any OTel-compatible backend. When unset, the
+   * built-in exporter selected by `exporter` is used.
+   */
+  customExporter?: TelemetryExporter | undefined;
 
   /** Metrics flush interval in milliseconds. @default 10000 */
   metricsIntervalMs?: number | undefined;
@@ -243,13 +267,23 @@ export function resolveOpenTelemetryConfig(config: TelemetryConfig): OpenTelemet
   const endpoint = config.endpoint ?? DEFAULT_EXPORTER_ENDPOINTS[exporterType];
 
   const base: OpenTelemetryConfig = {
-    enabled: true,
+    enabled: config.enabled ?? true,
     serviceName: config.serviceName,
     serviceVersion: config.serviceVersion ?? "0.1.0",
     sampleRate: config.samplingRate ?? 1.0,
     metricsIntervalMs: config.metricsIntervalMs ?? 10_000,
     ...(config.headers !== undefined ? { headers: config.headers } : {}),
+    ...(config.customExporter !== undefined
+      ? { customExporter: config.customExporter }
+      : {}),
   };
+
+  // A user-supplied customExporter takes precedence over the built-in exporter
+  // selection. OpenTelemetryManager routes through `customExporter` when one is
+  // present, so we short-circuit here and skip constructing a backend exporter.
+  if (config.customExporter !== undefined) {
+    return { ...base, exporter: "none" };
+  }
 
   if (exporterType === "datadog") {
     return {
@@ -448,6 +482,14 @@ export async function shutdownTelemetry(): Promise<SorokitResult<void>> {
 }
 
 /**
+ * Disables active telemetry collection and tears down exporter sinks.
+ * Equivalent to {@link shutdownTelemetry}.
+ */
+export async function disableTelemetry(): Promise<SorokitResult<void>> {
+  return shutdownTelemetry();
+}
+
+/**
  * Resets telemetry state synchronously without flushing the exporter.
  * Intended for tests; production code should prefer {@link shutdownTelemetry}.
  */
@@ -502,6 +544,14 @@ export function traceAccountFetch<T>(
   return traceSpan("account.fetch", fn, attributes ? { attributes } : {});
 }
 
+/** Traces a Soroban contract invocation under the `contract.call` span name. */
+export function traceContractCall<T>(
+  fn: (span?: TelemetrySpan) => Promise<T> | T,
+  attributes?: Record<string, unknown>,
+): Promise<T> {
+  return traceSpan("contract.call", fn, attributes ? { attributes } : {});
+}
+
 // ─── Metrics Helpers ────────────────────────────────────────────────────────
 
 /**
@@ -545,6 +595,27 @@ export function recordCacheHit(
 }
 
 /**
+ * Records the health score for an endpoint as telemetry metrics (#147).
+ *
+ * Emits:
+ *  - `endpoint.health_score`  histogram (the composite 0–1 score)
+ *  - `endpoint.success_rate`  histogram (rolling success rate)
+ *  - `endpoint.p95_latency_ms` histogram (p95 latency estimate)
+ *
+ * No-op when telemetry is uninitialized.
+ */
+export function recordEndpointHealthScore(
+  url: string,
+  score: { score: number; successRate: number; p95LatencyMs: number },
+): void {
+  if (!activeManager) return;
+  const attrs = { endpoint: url };
+  activeManager.recordHistogram("endpoint.health_score", score.score, attrs);
+  activeManager.recordHistogram("endpoint.success_rate", score.successRate, attrs);
+  activeManager.recordHistogram("endpoint.p95_latency_ms", score.p95LatencyMs, attrs, "ms");
+}
+
+/**
  * Returns aggregated metric summaries (duration percentiles, counts) from the active manager.
  * Emits a console warning if called before `initTelemetry()` (at most once per session).
  */
@@ -566,5 +637,27 @@ export function getTelemetrySpans(): SpanData[] {
     return [];
   }
   return activeManager.getExportedSpans();
+}
+
+/**
+ * Records the current transaction queue depth as a gauge metric
+ * (`transaction.queue.depth`). No-op when telemetry is uninitialized.
+ */
+export function recordQueueDepth(
+  depth: number,
+  attributes?: Record<string, unknown>,
+): void {
+  activeManager?.recordCounter("transaction.queue.depth", depth, attributes);
+}
+
+/**
+ * Records a transaction's queue wait time as a histogram metric
+ * (`transaction.queue.wait_ms`). No-op when telemetry is uninitialized.
+ */
+export function recordQueueWaitTime(
+  waitMs: number,
+  attributes?: Record<string, unknown>,
+): void {
+  activeManager?.recordHistogram("transaction.queue.wait_ms", waitMs, attributes, "ms");
 }
 

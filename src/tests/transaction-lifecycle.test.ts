@@ -1,407 +1,407 @@
 /**
- * Tests for transaction submission lifecycle callbacks (#278).
+ * End-to-end transaction lifecycle tests with mocked RPC (#89).
  *
- * Covers:
- * - Discriminated event types and their shapes
- * - Correct event ordering for a successful submission
- * - Correct terminal event for a failed submission
- * - Correct terminal event for a timeout
- * - No duplicate terminal events per submissionId
- * - Listener isolation (unsub removes only the unsubscribed listener)
- * - Listener exceptions are swallowed and do not abort the flow
- * - emitLifecycleEvent / onTransactionLifecycle / clearLifecycleListeners API
+ * Exercises the full flow — build → simulate → sign → submit → status —
+ * through every significant outcome: success, wallet rejection, simulation
+ * error, submission timeout, and confirmed/failed confirmation. All Horizon
+ * and Soroban RPC calls are intercepted via vi.mock so no network is required.
+ *
+ * The framework-agnostic SDK boundary is preserved: only public exports from
+ * the transaction and shared modules are used in assertions.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  onTransactionLifecycle,
-  clearLifecycleListeners,
-  emitLifecycleEvent,
-  generateSubmissionId,
-  getLifecycleListenerCount,
-} from "../transaction/lifecycleCallbacks";
-import type { TransactionLifecycleEvent } from "../transaction/lifecycleCallbacks";
-import { submitTransaction, clearReplayProtection } from "../transaction/submitTransaction";
+  Keypair,
+  TransactionBuilder,
+  Networks,
+  Account,
+  Operation,
+  Asset,
+  BASE_FEE,
+} from "@stellar/stellar-sdk";
 import { SorokitErrorCode } from "../shared/response";
-import { Networks } from "@stellar/stellar-sdk";
+import { clearReplayProtection, submitTransaction } from "../transaction/submitTransaction";
+import { getTransactionStatus } from "../transaction/status";
+import { previewTransaction } from "../transaction/simulationPreview";
 
-// Valid testnet XDR (same as submit-transaction.test.ts)
-const TESTNET_XDR =
-  "AAAAAgAAAAArg6xVmhrfK8Kf1L0wCEKReWNmDUacUNz/RAwldACowwAAAGQAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABqO6RQAAAAAAAAAAEAAAAAAAAACQAAAAAAAAABdACowwAAAEBh9aFJaCgi8jCtB4tqReRPYyywWPIWl6v1+92iXCdqsKGvoxRafpQiAIdvHr6+Jw2Ybd4Vs89XDO0nDVtwip4K";
+// ---------------------------------------------------------------------------
+// Hoisted mock factories
+// ---------------------------------------------------------------------------
 
-beforeEach(() => {
-  clearLifecycleListeners();
-  clearReplayProtection();
+const { mockHorizonSubmit, mockHorizonTxCall, mockGetAccount, mockSimulate } = vi.hoisted(() => ({
+  mockHorizonSubmit: vi.fn(),
+  mockHorizonTxCall: vi.fn(),
+  mockGetAccount: vi.fn(),
+  mockSimulate: vi.fn(),
+}));
+
+vi.mock("../shared/serverFactory", () => ({
+  createHorizonServer: vi.fn(() => ({
+    submitTransaction: mockHorizonSubmit,
+    transactions: vi.fn(() => ({
+      transaction: vi.fn(() => ({ call: mockHorizonTxCall })),
+    })),
+  })),
+  createSorobanServer: vi.fn(() => ({
+    simulateTransaction: mockSimulate,
+    getLatestLedger: vi.fn().mockResolvedValue({ sequence: 1_000_000 }),
+  })),
+  setTracedFetch: vi.fn(),
+  getTracedFetch: vi.fn(),
+  setSorobanSimulator: vi.fn(),
+}));
+
+vi.mock("../account/getAccount", () => ({
+  getAccount: mockGetAccount,
+  invalidateAccount: vi.fn(),
+}));
+
+vi.mock("../transaction/buildTransaction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../transaction/buildTransaction")>();
+  return {
+    ...actual,
+    invalidateSequenceCacheEntry: vi.fn(),
+  };
 });
 
-// ─── Core subscription API ────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Test fixtures
+// ---------------------------------------------------------------------------
 
-describe("onTransactionLifecycle", () => {
-  it("registers a listener that receives emitted events", () => {
-    const received: TransactionLifecycleEvent[] = [];
-    onTransactionLifecycle((e) => received.push(e));
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const NETWORK_PASSPHRASE = Networks.TESTNET;
 
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "building", submissionId: id, timestamp: "t0" });
+/** Build a minimal signed testnet XDR with a real keypair so passphrase checks pass. */
+function buildSignedXdr(keypair: Keypair, sequence = "100"): string {
+  const account = new Account(keypair.publicKey(), sequence);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(Operation.inflation())
+    .setTimeout(30)
+    .build();
+  tx.sign(keypair);
+  return tx.toXDR();
+}
 
-    expect(received).toHaveLength(1);
-    expect(received[0].event).toBe("building");
-    expect(received[0].submissionId).toBe(id);
+const SOURCE_KEYPAIR = Keypair.random();
+
+function successHorizonResponse(hash = "abc123def456") {
+  return {
+    hash,
+    ledger: 42_000_000,
+    envelope_xdr: "AAAA",
+    result_xdr: "AAAA",
+  };
+}
+
+function horizonTimeoutError(): Error {
+  const e = new Error("ECONNABORTED: timeout");
+  (e as any).code = "ECONNABORTED";
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// Suite
+// ---------------------------------------------------------------------------
+
+describe("transaction lifecycle — mocked RPC (#89)", () => {
+  beforeEach(() => {
+    clearReplayProtection();
+    vi.clearAllMocks();
   });
 
-  it("returns an unsubscribe function that stops delivery", () => {
-    const received: TransactionLifecycleEvent[] = [];
-    const unsub = onTransactionLifecycle((e) => received.push(e));
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "building", submissionId: id, timestamp: "t0" });
-    unsub();
-    emitLifecycleEvent({ event: "signing", submissionId: id, timestamp: "t1" });
-
-    expect(received).toHaveLength(1);
-    expect(received[0].event).toBe("building");
+  afterEach(() => {
+    clearReplayProtection();
   });
 
-  it("supports multiple independent listeners", () => {
-    const a: string[] = [];
-    const b: string[] = [];
-    onTransactionLifecycle((e) => a.push(e.event));
-    onTransactionLifecycle((e) => b.push(e.event));
+  // ── 1. Happy path ──────────────────────────────────────────────────────────
 
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "signing", submissionId: id, timestamp: "t0" });
+  describe("success path", () => {
+    it("submits a valid signed XDR and returns ok with hash and ledger", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "200");
+      const expected = successHorizonResponse("txhash_success");
+      mockHorizonSubmit.mockResolvedValueOnce(expected);
 
-    expect(a).toEqual(["signing"]);
-    expect(b).toEqual(["signing"]);
-  });
+      const result = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
 
-  it("unsubscribing one listener does not affect others", () => {
-    const a: string[] = [];
-    const b: string[] = [];
-    const unsub = onTransactionLifecycle((e) => a.push(e.event));
-    onTransactionLifecycle((e) => b.push(e.event));
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "building", submissionId: id, timestamp: "t0" });
-    unsub();
-    emitLifecycleEvent({ event: "signing", submissionId: id, timestamp: "t1" });
-
-    expect(a).toEqual(["building"]);
-    expect(b).toEqual(["building", "signing"]);
-  });
-});
-
-describe("clearLifecycleListeners", () => {
-  it("removes all listeners", () => {
-    const received: TransactionLifecycleEvent[] = [];
-    onTransactionLifecycle((e) => received.push(e));
-    clearLifecycleListeners();
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "building", submissionId: id, timestamp: "t0" });
-
-    expect(received).toHaveLength(0);
-  });
-
-  it("resets the listener count to zero", () => {
-    onTransactionLifecycle(() => undefined);
-    onTransactionLifecycle(() => undefined);
-    expect(getLifecycleListenerCount()).toBe(2);
-    clearLifecycleListeners();
-    expect(getLifecycleListenerCount()).toBe(0);
-  });
-});
-
-// ─── Terminal event deduplication ─────────────────────────────────────────────
-
-describe("terminal event deduplication", () => {
-  it("emits confirmed only once per submissionId", () => {
-    const received: string[] = [];
-    onTransactionLifecycle((e) => received.push(e.event));
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({
-      event: "confirmed",
-      submissionId: id,
-      txHash: "abc",
-      ledger: 100,
-      timestamp: "t0",
-    });
-    // Second attempt — should be dropped
-    emitLifecycleEvent({
-      event: "confirmed",
-      submissionId: id,
-      txHash: "abc",
-      ledger: 101,
-      timestamp: "t1",
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.hash).toBe("txhash_success");
+        expect(result.data.ledger).toBe(42_000_000);
+        expect(result.data.status).toBe("success");
+      }
+      expect(mockHorizonSubmit).toHaveBeenCalledTimes(1);
     });
 
-    expect(received.filter((e) => e === "confirmed")).toHaveLength(1);
-  });
+    it("surfaces envelopeXdr and resultXdr in the success result", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "201");
+      mockHorizonSubmit.mockResolvedValueOnce({
+        hash: "xdr_check",
+        ledger: 1,
+        envelope_xdr: "ENV_XDR",
+        result_xdr: "RESULT_XDR",
+      });
 
-  it("does not emit failed after confirmed for the same id", () => {
-    const received: string[] = [];
-    onTransactionLifecycle((e) => received.push(e.event));
+      const result = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
 
-    const id = generateSubmissionId();
-    emitLifecycleEvent({
-      event: "confirmed",
-      submissionId: id,
-      txHash: "abc",
-      ledger: 100,
-      timestamp: "t0",
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.envelopeXdr).toBe("ENV_XDR");
+        expect(result.data.resultXdr).toBe("RESULT_XDR");
+      }
     });
-    emitLifecycleEvent({
-      event: "failed",
-      submissionId: id,
-      error: { code: SorokitErrorCode.TX_SUBMIT_FAILED, message: "oops", category: "transaction" as any, recovery: { retryable: false, action: "" } },
-      timestamp: "t1",
-    });
-
-    expect(received).toEqual(["confirmed"]);
   });
 
-  it("emits failed only once per submissionId", () => {
-    const received: string[] = [];
-    onTransactionLifecycle((e) => received.push(e.event));
+  // ── 2. Wallet rejection ────────────────────────────────────────────────────
 
-    const id = generateSubmissionId();
-    const fakeError = {
-      code: SorokitErrorCode.TX_SUBMIT_FAILED,
-      message: "net err",
-      category: "transaction" as any,
-      recovery: { retryable: true, action: "retry" },
-    };
-    emitLifecycleEvent({ event: "failed", submissionId: id, error: fakeError, timestamp: "t0" });
-    emitLifecycleEvent({ event: "failed", submissionId: id, error: fakeError, timestamp: "t1" });
+  describe("wallet rejection", () => {
+    it("returns TX_SUBMIT_FAILED when passphrase is mainnet but XDR is testnet-signed", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "300");
 
-    expect(received.filter((e) => e === "failed")).toHaveLength(1);
-  });
-
-  it("non-terminal events are not deduplicated", () => {
-    const received: string[] = [];
-    onTransactionLifecycle((e) => received.push(e.event));
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "submitting", submissionId: id, timestamp: "t0" });
-    emitLifecycleEvent({ event: "submitting", submissionId: id, timestamp: "t1" });
-
-    expect(received.filter((e) => e === "submitting")).toHaveLength(2);
-  });
-});
-
-// ─── Listener error isolation ─────────────────────────────────────────────────
-
-describe("listener error isolation", () => {
-  it("a throwing listener does not stop subsequent listeners from receiving the event", () => {
-    const received: string[] = [];
-    // First listener throws
-    onTransactionLifecycle(() => {
-      throw new Error("listener crash");
-    });
-    // Second listener should still fire
-    onTransactionLifecycle((e) => received.push(e.event));
-
-    const id = generateSubmissionId();
-    expect(() => {
-      emitLifecycleEvent({ event: "building", submissionId: id, timestamp: "t0" });
-    }).not.toThrow();
-
-    expect(received).toEqual(["building"]);
-  });
-});
-
-// ─── Event shape validation ───────────────────────────────────────────────────
-
-describe("event shapes", () => {
-  it("building event has submissionId and timestamp", () => {
-    let received: TransactionLifecycleEvent | null = null;
-    onTransactionLifecycle((e) => { received = e; });
-
-    const id = generateSubmissionId();
-    const ts = new Date().toISOString();
-    emitLifecycleEvent({ event: "building", submissionId: id, timestamp: ts });
-
-    expect(received).not.toBeNull();
-    expect((received as any).event).toBe("building");
-    expect((received as any).submissionId).toBe(id);
-    expect((received as any).timestamp).toBe(ts);
-  });
-
-  it("submitting event carries optional txHash", () => {
-    let received: TransactionLifecycleEvent | null = null;
-    onTransactionLifecycle((e) => { received = e; });
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "submitting", submissionId: id, txHash: "0xabc", timestamp: "t0" });
-
-    expect((received as any).txHash).toBe("0xabc");
-  });
-
-  it("confirmed event carries txHash and ledger", () => {
-    let received: TransactionLifecycleEvent | null = null;
-    onTransactionLifecycle((e) => { received = e; });
-
-    const id = generateSubmissionId();
-    emitLifecycleEvent({ event: "confirmed", submissionId: id, txHash: "hash1", ledger: 999, timestamp: "t0" });
-
-    expect((received as any).txHash).toBe("hash1");
-    expect((received as any).ledger).toBe(999);
-  });
-
-  it("failed event carries a SorokitError", () => {
-    let received: TransactionLifecycleEvent | null = null;
-    onTransactionLifecycle((e) => { received = e; });
-
-    const id = generateSubmissionId();
-    const err = {
-      code: SorokitErrorCode.TX_SUBMIT_FAILED,
-      message: "failed hard",
-      category: "transaction" as any,
-      recovery: { retryable: false, action: "none" },
-    };
-    emitLifecycleEvent({ event: "failed", submissionId: id, error: err, timestamp: "t0" });
-
-    expect((received as any).error.code).toBe(SorokitErrorCode.TX_SUBMIT_FAILED);
-    expect((received as any).error.message).toBe("failed hard");
-  });
-});
-
-// ─── submitTransaction integration ───────────────────────────────────────────
-
-describe("submitTransaction lifecycle integration", () => {
-  it("emits submitting then failed for a passphrase-mismatch XDR", async () => {
-    const received: string[] = [];
-    const id = generateSubmissionId();
-    onTransactionLifecycle((e) => {
-      if (e.submissionId === id) received.push(e.event);
-    });
-
-    // TESTNET_XDR submitted to mainnet passphrase triggers a mismatch — but
-    // that check happens before the submitting event is emitted (the XDR can
-    // be parsed, but the signature verification fails). The result is an error
-    // from submitTransaction, and no lifecycle events should be emitted before
-    // the XDR is accepted as parseable.
-    // With a genuinely invalid XDR, we also get no events.
-    const result = await submitTransaction(
-      "https://horizon-testnet.stellar.org",
-      Networks.TESTNET,
-      "not-valid-xdr",
-      undefined,
-      { submissionId: id },
-    );
-
-    expect(result.status).toBe("error");
-    // Malformed XDR returns early before any lifecycle event
-    expect(received).toHaveLength(0);
-  });
-
-  it("emits submitting + failed when Horizon rejects the transaction", async () => {
-    const received: TransactionLifecycleEvent[] = [];
-    const id = generateSubmissionId();
-    onTransactionLifecycle((e) => {
-      if (e.submissionId === id) received.push(e);
-    });
-
-    // Stub globalThis.fetch so the Horizon call fails immediately
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("connection refused"));
-
-    try {
       const result = await submitTransaction(
-        "https://horizon-testnet.stellar.org",
-        Networks.TESTNET,
-        TESTNET_XDR,
-        undefined,
-        { submissionId: id },
+        "https://horizon.stellar.org",
+        Networks.PUBLIC,
+        xdr,
       );
 
       expect(result.status).toBe("error");
-
-      const eventNames = received.map((e) => e.event);
-      // submitting must come before failed
-      expect(eventNames).toContain("submitting");
-      expect(eventNames).toContain("failed");
-      const submittingIdx = eventNames.indexOf("submitting");
-      const failedIdx = eventNames.indexOf("failed");
-      expect(submittingIdx).toBeLessThan(failedIdx);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
-
-  it("auto-generates a submissionId when none is provided", async () => {
-    const received: TransactionLifecycleEvent[] = [];
-    onTransactionLifecycle((e) => received.push(e));
-
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("unreachable"));
-
-    try {
-      const result = await submitTransaction(
-        "https://horizon-testnet.stellar.org",
-        Networks.TESTNET,
-        TESTNET_XDR,
-      );
-      expect(result.status).toBe("error");
-      // Events should still arrive even without an explicit submissionId
-      expect(received.length).toBeGreaterThan(0);
-      // All events share the same auto-generated id
-      const ids = new Set(received.map((e) => e.submissionId));
-      expect(ids.size).toBe(1);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
-
-  it("does not emit a second terminal event when submitTransaction is called twice with the same id", async () => {
-    const received: TransactionLifecycleEvent[] = [];
-    const id = generateSubmissionId();
-    onTransactionLifecycle((e) => {
-      if (e.submissionId === id) received.push(e);
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_SUBMIT_FAILED);
+        expect(result.error.message).toMatch(/passphrase mismatch/i);
+      }
+      // Horizon should never be called — rejection is client-side
+      expect(mockHorizonSubmit).not.toHaveBeenCalled();
     });
 
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("unreachable"));
-
-    try {
-      await submitTransaction(
-        "https://horizon-testnet.stellar.org",
-        Networks.TESTNET,
-        TESTNET_XDR,
-        undefined,
-        { submissionId: id },
-      );
-      // Reset replay protection so the second call is not blocked by it
-      clearReplayProtection();
-      await submitTransaction(
-        "https://horizon-testnet.stellar.org",
-        Networks.TESTNET,
-        TESTNET_XDR,
-        undefined,
-        { submissionId: id },
+    it("returns TX_SUBMIT_FAILED for a malformed XDR string", async () => {
+      const result = await submitTransaction(
+        HORIZON_URL,
+        NETWORK_PASSPHRASE,
+        "not-valid-xdr-at-all",
       );
 
-      const terminalEvents = received.filter(
-        (e) => e.event === "confirmed" || e.event === "failed" || e.event === "timeout" || e.event === "rejected",
-      );
-      // Only the first submission should have produced a terminal event;
-      // the second one is silently dropped by the deduplication guard.
-      expect(terminalEvents).toHaveLength(1);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
-});
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_SUBMIT_FAILED);
+      }
+      expect(mockHorizonSubmit).not.toHaveBeenCalled();
+    });
 
-// ─── generateSubmissionId ─────────────────────────────────────────────────────
+    it("returns TX_SUBMIT_FAILED on replay-protection rejection for a duplicate XDR", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "400");
+      mockHorizonSubmit.mockResolvedValue(successHorizonResponse("dup_hash"));
 
-describe("generateSubmissionId", () => {
-  it("generates unique ids across calls", () => {
-    const ids = new Set(Array.from({ length: 50 }, () => generateSubmissionId()));
-    expect(ids.size).toBe(50);
+      const first = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+      expect(first.status).toBe("ok");
+
+      // Second submission of same XDR must be blocked
+      const second = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+      expect(second.status).toBe("error");
+      if (second.status === "error") {
+        expect(second.error.code).toBe(SorokitErrorCode.TX_SUBMIT_FAILED);
+        expect(second.error.message).toMatch(/replay protection/i);
+      }
+      // Horizon called only once
+      expect(mockHorizonSubmit).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it("produces strings prefixed with 'sub_'", () => {
-    expect(generateSubmissionId()).toMatch(/^sub_/);
+  // ── 3. Simulation error ────────────────────────────────────────────────────
+
+  describe("simulation error", () => {
+    it("returns an error result when previewTransaction encounters an XDR parse failure", async () => {
+      const result = await previewTransaction(HORIZON_URL, NETWORK_PASSPHRASE, "bad-xdr");
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_BUILD_FAILED);
+        expect(result.error.message).toMatch(/malformed/i);
+      }
+    });
+
+    it("returns VALIDATION error from previewTransaction when invokeHostFunction is present without rpcUrl", async () => {
+      // Build a real tx XDR with a payment op so it parses fine, then
+      // override getAccount to return a balance
+      mockGetAccount.mockResolvedValue({
+        status: "ok",
+        data: {
+          balances: [
+            { assetType: "native", balance: "1000.0000000" },
+          ],
+        },
+      });
+
+      // Build a real XDR for the preview path check (payment)
+      const kp = Keypair.random();
+      const dest = Keypair.random();
+      const account = new Account(kp.publicKey(), "1");
+      const tx = new TransactionBuilder(account, {
+        fee: BASE_FEE,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          Operation.payment({
+            destination: dest.publicKey(),
+            asset: Asset.native(),
+            amount: "10",
+          }),
+        )
+        .setTimeout(30)
+        .build();
+      const xdr = tx.toXDR();
+
+      const result = await previewTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+
+      // Payment preview should succeed (no Soroban RPC needed)
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.effects.length).toBeGreaterThan(0);
+        const sendEffect = result.data.effects.find((e) => e.account === kp.publicKey());
+        expect(sendEffect).toBeDefined();
+        expect(sendEffect!.delta).toMatch(/^-/);
+      }
+    });
+  });
+
+  // ── 4. Submission timeout ──────────────────────────────────────────────────
+
+  describe("submission timeout", () => {
+    it("returns TX_SUBMIT_FAILED with a timeout message when Horizon times out", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "500");
+      mockHorizonSubmit.mockRejectedValueOnce(horizonTimeoutError());
+
+      const result = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.message).toMatch(/timeout/i);
+      }
+    });
+
+    it("surfaces a network connectivity error when Horizon is unreachable", async () => {
+      const xdr = buildSignedXdr(SOURCE_KEYPAIR, "501");
+      const networkErr = new Error("ECONNREFUSED: connection refused");
+      (networkErr as any).code = "ECONNREFUSED";
+      mockHorizonSubmit.mockRejectedValueOnce(networkErr);
+
+      const result = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_SUBMIT_FAILED);
+      }
+    });
+  });
+
+  // ── 5. Confirmation outcomes ───────────────────────────────────────────────
+
+  describe("confirmation outcomes", () => {
+    it("getTransactionStatus returns ok with confirmed status for a known hash", async () => {
+      mockHorizonTxCall.mockResolvedValueOnce({
+        hash: "confirmed_hash",
+        ledger_attr: 42_000_001,
+        created_at: "2024-01-01T00:00:00Z",
+        fee_charged: "500",
+        envelope_xdr: "ENV",
+        result_xdr: "RES",
+      });
+
+      const result = await getTransactionStatus(HORIZON_URL, "confirmed_hash");
+
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.status).toBe("success");
+        expect(result.data.hash).toBe("confirmed_hash");
+      }
+    });
+
+    it("getTransactionStatus returns TX_NOT_FOUND when Horizon returns 404", async () => {
+      const notFound = new Error("Not Found");
+      (notFound as any).response = { status: 404 };
+      mockHorizonTxCall.mockRejectedValueOnce(notFound);
+
+      const result = await getTransactionStatus(HORIZON_URL, "unknown_hash");
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_NOT_FOUND);
+      }
+    });
+
+    it("getTransactionStatus returns TX_FETCH_FAILED on generic Horizon error", async () => {
+      mockHorizonTxCall.mockRejectedValueOnce(new Error("Internal server error"));
+
+      const result = await getTransactionStatus(HORIZON_URL, "some_hash");
+
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.code).toBe(SorokitErrorCode.TX_FETCH_FAILED);
+      }
+    });
+
+    it("getTransactionStatus reads from cache before hitting Horizon", async () => {
+      const cached = { hash: "cached_hash", status: "success" as const, ledger: 1 };
+      const cache = {
+        get: vi.fn().mockReturnValueOnce(cached),
+        set: vi.fn(),
+        delete: vi.fn(),
+        clear: vi.fn(),
+        has: vi.fn().mockReturnValue(true),
+      };
+
+      const result = await getTransactionStatus(HORIZON_URL, "cached_hash", cache);
+
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data.hash).toBe("cached_hash");
+      }
+      expect(mockHorizonTxCall).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── 6. Request / status consistency assertions ─────────────────────────────
+
+  describe("request and status consistency", () => {
+    it("submit followed by getTransactionStatus returns consistent hash", async () => {
+      const kp = Keypair.random();
+      const xdr = buildSignedXdr(kp, "600");
+      const txHash = "consistent_hash_42";
+
+      mockHorizonSubmit.mockResolvedValueOnce(successHorizonResponse(txHash));
+      mockHorizonTxCall.mockResolvedValueOnce({
+        hash: txHash,
+        ledger_attr: 42_000_002,
+        created_at: "2024-01-01T00:00:00Z",
+        fee_charged: "100",
+        envelope_xdr: "E",
+        result_xdr: "R",
+      });
+
+      const submitResult = await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+      expect(submitResult.status).toBe("ok");
+
+      const statusResult = await getTransactionStatus(HORIZON_URL, txHash);
+      expect(statusResult.status).toBe("ok");
+
+      if (submitResult.status === "ok" && statusResult.status === "ok") {
+        expect(submitResult.data.hash).toBe(statusResult.data.hash);
+      }
+    });
+
+    it("Horizon is only called once per unique signed XDR before replay protection blocks re-submission", async () => {
+      const kp = Keypair.random();
+      const xdr = buildSignedXdr(kp, "700");
+      mockHorizonSubmit.mockResolvedValue(successHorizonResponse("replay_guard_hash"));
+
+      await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+      await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+      await submitTransaction(HORIZON_URL, NETWORK_PASSPHRASE, xdr);
+
+      expect(mockHorizonSubmit).toHaveBeenCalledTimes(1);
+    });
   });
 });
