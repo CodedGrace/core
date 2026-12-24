@@ -63,22 +63,19 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
-## Accessibility and motion
+## Keyboard navigation and focus management
 
-The panel styles adapt to three user preferences:
+The panel is fully keyboard-navigable:
 
-- **High-contrast (forced-colors) mode**: badge backgrounds are replaced with
-  `ButtonFace`/`ButtonText` system colors, and selected timeline rows use the
-  `Highlight`/`HighlightText` pair. No information is conveyed by color alone.
-- **Reduced-motion**: the `prefers-reduced-motion: reduce` media query disables
-  all CSS animations and transitions in the panel. Detail updates are plain text
-  rewrites — no fade or slide — so this preference is automatically respected.
-- **Dark mode**: a `prefers-color-scheme: dark` block inverts backgrounds and
-  rebalances badge contrast for dark DevTools themes.
-
-All CSS state variables are defined as custom properties in `:root` and
-overridden per media query, so a downstream fork can retheme the panel by
-changing the properties without touching any other selectors.
+- Timeline list items are focusable (`tabindex="0"`) and can be activated with
+  **Enter** or **Space**, matching the behaviour of native buttons.
+- Opening a detail view moves focus into the `#details` pre element so a screen
+  reader immediately reads the event fields without requiring extra navigation.
+- A labeled **"✕ Close"** button (`aria-label="Close event detail"`) appears in
+  the detail section whenever a detail is open. Activating it returns focus to
+  the timeline row that opened the detail, restoring the user's reading position.
+- The detail section carries `aria-live="polite"` so its updates are announced
+  to assistive technology without interrupting the user's current task.
 
 ## Known limitations
 
