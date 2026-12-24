@@ -110,6 +110,23 @@ export function getAccount(
   publicKey: string,
   options?: GetAccountOptions,
 ): Promise<SorokitResult<AccountInfo>> {
+  if (options?.signal?.aborted) {
+    const reason = (options.signal as { reason?: unknown }).reason;
+    const abortCause =
+      reason !== undefined
+        ? reason
+        : Object.assign(new Error("The operation was aborted"), {
+            name: "AbortError",
+          });
+    return Promise.resolve(
+      err(
+        SorokitErrorCode.ACCOUNT_FETCH_FAILED,
+        `Account fetch was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      ),
+    );
+  }
+
   if (options?.forceRefresh) {
     invalidateAccount(publicKey, horizonUrl);
   }
@@ -127,10 +144,13 @@ export function getAccount(
         deduplicateRequest(cacheKey, async () => {
     try {
       const account = await horizonCircuitBreaker.call(horizonUrl, async () => {
-        return await retryWithBackoff(async () => {
-          const server = createHorizonServer(horizonUrl, options);
-          return await server.loadAccount(publicKey);
-        });
+        return await retryWithBackoff(
+          async () => {
+            const server = createHorizonServer(horizonUrl, options);
+            return await server.loadAccount(publicKey);
+          },
+          options?.signal ? { signal: options.signal } : {},
+        );
       });
 
       const balances: AssetBalance[] = account.balances.map((b) => {
@@ -197,6 +217,13 @@ export function getAccount(
         balances,
       });
     } catch (cause) {
+      if (options?.signal?.aborted) {
+        return err(
+          SorokitErrorCode.ACCOUNT_FETCH_FAILED,
+          `Account fetch was cancelled: ${toMessage(cause)}`,
+          cause,
+        );
+      }
       const mapped = mapHorizonError(cause, {
         resource: "account",
         fallbackCode: isNotFoundError(cause)

@@ -164,6 +164,8 @@ export interface SendPaymentParams {
   amount: string;
   /** Signing secret key — must come from an environment variable, never hardcoded */
   secretKey: string;
+  /** Optional AbortSignal to cancel in-flight payment work when the caller disconnects (#382) */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -204,6 +206,9 @@ export async function serverSendPayment(
 export async function batchGetAccounts(
   client: SorokitClient,
   publicKeys: string[],
+  options?: { signal?: AbortSignal | undefined; concurrency?: number | undefined },
 ): Promise<SorokitResult<AccountInfo[]>> {
-  return client.account.getAccountsBatch(publicKeys);
+  return client.account.getAccountsBatch(publicKeys, options) as unknown as Promise<
+    SorokitResult<AccountInfo[]>
+  >;
 }

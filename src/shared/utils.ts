@@ -81,21 +81,48 @@ export interface RetryConfig {
   initialDelayMs?: number;
   /** Whether to add random jitter to delay (recommended) */
   jitter?: boolean;
+  /** Optional AbortSignal — stops retries immediately and cancels backoff sleeps (#382) */
+  signal?: AbortSignal | undefined;
 }
 
 /**
  * Default retry configuration.
  */
-const DEFAULT_RETRY_CONFIG: Required<RetryConfig> = {
+const DEFAULT_RETRY_CONFIG: Required<Omit<RetryConfig, "signal">> = {
   maxAttempts: 3,
   initialDelayMs: 100,
   jitter: true,
 };
 
+function getSignalAbortError(signal: AbortSignal): unknown {
+  const reason = (signal as { reason?: unknown }).reason;
+  if (reason !== undefined) return reason;
+  return Object.assign(new Error("The operation was aborted"), {
+    name: "AbortError",
+  });
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.reject(getSignalAbortError(signal));
+
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(getSignalAbortError(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Retry an async function with exponential backoff and optional jitter.
  * Only retries on transient errors (timeouts, network issues, 5xx).
- * Does not retry on permanent errors (404, invalid params).
+ * Does not retry on permanent errors (404, invalid params) or when aborted.
  *
  * @param fn - Async function to retry
  * @param config - Retry configuration
@@ -109,14 +136,23 @@ export async function retryWithBackoff<T>(
     ...DEFAULT_RETRY_CONFIG,
     ...config,
   };
+  const signal = config.signal;
 
   let lastError: unknown;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (signal?.aborted) {
+      throw getSignalAbortError(signal);
+    }
+
     try {
       return await fn();
     } catch (error) {
       lastError = error;
+
+      if (signal?.aborted) {
+        throw error;
+      }
 
       if (!isTransientError(error)) {
         throw error;
@@ -127,7 +163,7 @@ export async function retryWithBackoff<T>(
         const jitterMs = jitter ? Math.random() * baseDelay * 0.1 : 0;
         const delay = baseDelay + jitterMs;
 
-        await sleep(delay);
+        await sleepWithSignal(delay, signal);
       }
     }
   }

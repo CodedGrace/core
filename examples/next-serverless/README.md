@@ -20,6 +20,7 @@ Client page (browser) — trigger action → poll result → show status
 | File | Purpose |
 |---|---|
 | `src/sorokitServer.ts` | Server-side helpers: client factory, sign-and-submit, batch fetch |
+| `src/requestCancellation.ts` | Propagates HTTP client disconnect / timeout `AbortSignal` to RPC/Horizon calls with deterministic cleanup |
 | `src/otelSetup.ts` | OpenTelemetry exporter wiring (optional, tree-shaken when unused) |
 | `src/pages/api/payment.ts` | Next.js API route: receives POST, builds, signs, and submits |
 | `src/pages/api/balances.ts` | API route: batch balance fetch for multiple public keys |
@@ -171,6 +172,31 @@ registerShutdown();
 ```
 
 The full drop-in example lives in `src/coldStart.ts`. The corresponding test coverage is in `src/tests/coldStart.test.ts`.
+
+## Request cancellation propagation
+
+When an HTTP client disconnects mid-request, bind the incoming request lifecycle to an `AbortSignal` with `createRequestCancellation` from `src/requestCancellation.ts` and forward it to `client.soroban.read`, `client.soroban.simulate`, `client.soroban.prepare`, or `client.account.*`:
+
+```ts
+import { createRequestCancellation } from "./requestCancellation";
+
+const cancellation = createRequestCancellation({ req, res }, { timeoutMs: 8_000 });
+try {
+  const result = await client.soroban.simulate(transactionXdr, {
+    signal: cancellation.signal,
+  });
+  if (result.status === "error") {
+    return res.status(cancellation.signal.aborted ? 499 : 502).json({
+      error: result.error.message,
+    });
+  }
+  return res.status(200).json(result.data);
+} finally {
+  cancellation.cleanup();
+}
+```
+
+See [docs/server-request-cancellation.md](../../docs/server-request-cancellation.md) for configuration options, error preservation, and runtime assumptions.
 
 ## Running type-checks
 

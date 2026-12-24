@@ -29,19 +29,29 @@ export function isOperationTimeoutError(cause: unknown): cause is OperationTimeo
   );
 }
 
+function createExternalAbortReason(signal: AbortSignal): unknown {
+  const reason = (signal as { reason?: unknown }).reason;
+  if (reason !== undefined) return reason;
+  return Object.assign(new Error("The operation was aborted"), {
+    name: "AbortError",
+  });
+}
+
 /**
- * Run an operation under a timeout window.
+ * Run an operation under a timeout window with optional external cancellation (#392, #382).
  *
- * - `timeoutMs <= 0` disables enforcement entirely.
- * - The provided AbortSignal fires when the window elapses so underlying
- *   network requests can abort where supported.
- * - The timer is cleared as soon as the operation settles.
+ * - `timeoutMs <= 0` disables timeout enforcement while still forwarding `externalSignal`.
+ * - The provided AbortSignal fires when the window elapses or when `externalSignal`
+ *   aborts so underlying network requests can abort where supported.
+ * - The timer and any external abort listeners are always cleaned up deterministically
+ *   as soon as the operation settles.
  * - Timeout produces {@link OperationTimeoutError}; externally-triggered
  *   aborts surface unchanged so callers can tell them apart.
  */
 export async function runWithTimeout<T>(
   timeoutMs: number | null | undefined,
   operation: (signal?: AbortSignal) => Promise<T>,
+  externalSignal?: AbortSignal,
 ): Promise<T> {
   const effective =
     typeof timeoutMs === "number" && !isNaN(timeoutMs) && timeoutMs > 0
@@ -49,24 +59,44 @@ export async function runWithTimeout<T>(
       : undefined;
 
   if (effective === undefined) {
-    return operation(undefined);
+    return operation(externalSignal);
   }
 
   const controller = new AbortController();
   let timedOut = false;
 
+  const onExternalAbort = (): void => {
+    if (!controller.signal.aborted && externalSignal) {
+      controller.abort(createExternalAbortReason(externalSignal));
+    }
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      onExternalAbort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
   const timer = setTimeout(() => {
+    if (controller.signal.aborted) return;
     timedOut = true;
-    controller.abort();
+    controller.abort(new OperationTimeoutError(effective));
   }, effective);
+
+  let onControllerAbort: (() => void) | undefined;
 
   try {
     return await Promise.race([
       operation(controller.signal),
       new Promise<never>((_, reject) => {
-        controller.signal.addEventListener("abort", () => {
+        onControllerAbort = () => {
           if (!timedOut) return; // External cancellation — let the op's own rejection flow.
           reject(new OperationTimeoutError(effective));
+        };
+        controller.signal.addEventListener("abort", onControllerAbort, {
+          once: true,
         });
       }),
     ]);
@@ -77,6 +107,12 @@ export async function runWithTimeout<T>(
     throw cause;
   } finally {
     clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+    if (onControllerAbort) {
+      controller.signal.removeEventListener("abort", onControllerAbort);
+    }
   }
 }
 
