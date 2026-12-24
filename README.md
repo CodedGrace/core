@@ -1337,6 +1337,7 @@ The documentation now includes task-oriented, executable workflows and a contrib
 | [`docs/architecture.md`](docs/architecture.md) | Module boundaries, data flow, result/error conventions, extension guidance, and migration from direct Stellar SDK usage |
 | [`docs/adr/`](docs/adr/README.md) | Architecture Decision Records — the problem, options, decision, and consequences behind major design choices (no-throw results, stateless client, wallet adapters, error classification, streaming transport, module structure) |
 | [`docs/contract-spec-compatibility.md`](docs/contract-spec-compatibility.md) | Comparing and validating contract specs across deployed versions to catch client drift before it causes runtime errors |
+| [`docs/sac-asset-metadata.md`](docs/sac-asset-metadata.md) | Field-level SAC asset metadata validation and passphrase-derived contract addresses before composing Stellar Asset Contract calls |
 
 Both guides use the current exported API shape and keep policy, construction, signing, submission, and recovery concerns separate.
 

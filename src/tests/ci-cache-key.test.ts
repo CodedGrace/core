@@ -10,7 +10,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { describe, it, expect } from "vitest";
 
-const REPO_ROOT = join(__dirname, "../../..");
+const REPO_ROOT = join(__dirname, "../..");
 const WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/ci.yml");
 
 function readWorkflow(): string {
