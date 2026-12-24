@@ -741,6 +741,31 @@ export type {
   WebhookEventDetails,
 } from "./transaction/webhooks";
 
+// ─── Transaction submission lifecycle callbacks (#278) ────────────────────────
+export {
+  onTransactionLifecycle,
+  clearLifecycleListeners,
+  getLifecycleListenerCount,
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "./transaction/lifecycleCallbacks";
+export type {
+  TransactionLifecycleStage,
+  TransactionLifecycleOutcome,
+  TransactionLifecycleEventName,
+  TransactionLifecycleEvent,
+  TransactionLifecycleListener,
+  LifecycleUnsubscribe,
+  BuildingEvent,
+  SigningEvent,
+  SubmittingEvent,
+  ConfirmedEvent,
+  FailedEvent,
+  RejectedEvent,
+  TimedOutEvent,
+} from "./transaction/lifecycleCallbacks";
+export type { SubmitTransactionOptions } from "./transaction/submitTransaction";
+
 // ─── Payment notifications (fix.md) ───────────────────────────────────────────
 export {
   registerPaymentWebhook,

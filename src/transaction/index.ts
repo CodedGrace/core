@@ -121,7 +121,7 @@ export {
   clearReplayProtection,
   getReplayProtectionStats,
 } from "./submitTransaction";
-export type { ReplayProtectionStats } from "./submitTransaction";
+export type { ReplayProtectionStats, SubmitTransactionOptions } from "./submitTransaction";
 export { getTransactionStatus } from "./status";
 export { estimateFee } from "./estimateFee";
 export {
@@ -469,6 +469,30 @@ export {
   dispatchTransactionEvent,
   verifySignature,
 } from "./webhooks";
+
+// ─── Transaction submission lifecycle callbacks (#278) ────────────────────────
+export {
+  onTransactionLifecycle,
+  clearLifecycleListeners,
+  getLifecycleListenerCount,
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "./lifecycleCallbacks";
+export type {
+  TransactionLifecycleStage,
+  TransactionLifecycleOutcome,
+  TransactionLifecycleEventName,
+  TransactionLifecycleEvent,
+  TransactionLifecycleListener,
+  LifecycleUnsubscribe,
+  BuildingEvent,
+  SigningEvent,
+  SubmittingEvent,
+  ConfirmedEvent,
+  FailedEvent,
+  RejectedEvent,
+  TimedOutEvent,
+} from "./lifecycleCallbacks";
 
 // ─── Payment notifications (#fix.md) ──────────────────────────────────────────
 export {

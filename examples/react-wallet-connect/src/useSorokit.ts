@@ -37,6 +37,20 @@ export interface PaymentParams {
   assetIssuer?: string;
 }
 
+/**
+ * Human-readable label for each lifecycle stage, suitable for a progress
+ * indicator or status bar.
+ */
+export type TxLifecycleStatus =
+  | "idle"
+  | "building"
+  | "signing"
+  | "submitting"
+  | "confirmed"
+  | "failed"
+  | "rejected"
+  | "timeout";
+
 export interface UseSorokitReturn {
   /** null until the client is ready */
   client: SorokitClient | null;
@@ -216,19 +230,9 @@ export function useSorokit(
       setError(null);
       setStatus(null);
 
-      // 1. Build the unsigned transaction XDR
-      const built = await client.transaction.buildPayment(walletState.publicKey, {
-        destination: params.destination,
-        amount: params.amount,
-        ...(params.assetCode && params.assetCode !== "XLM"
-          ? { assetCode: params.assetCode, assetIssuer: params.assetIssuer }
-          : {}),
-      });
-      if (built.status === "error") {
-        setError(built.error.message);
-        setLoading(false);
-        return;
-      }
+      // Generate one submissionId that ties together all lifecycle events for
+      // this payment: building, signing, submitting, and the final outcome.
+      const submissionId = generateSubmissionId();
 
       // 2. Attempt a fee estimate so the confirmation panel can show it.
       //    If the estimate fails we still show the summary — feeStroops is null.
