@@ -63,21 +63,22 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
-## Responsive layout
+## Accessibility and motion
 
-The panel stacks vertically at ≤ 480 px so it stays usable when the browser
-docks DevTools as a narrow side panel. At that breakpoint the timeline moves
-above the detail pane (instead of sitting side-by-side), and the timeline's
-height is capped at 40 vh so both sections remain visible without scrolling
-the whole page.
+The panel styles adapt to three user preferences:
 
-Long identifiers in the detail pane — Stellar public keys, transaction hashes,
-contract IDs — wrap across lines with `overflow-wrap: break-word` and
-`word-break: break-all`, so the pane never causes horizontal scrolling.
+- **High-contrast (forced-colors) mode**: badge backgrounds are replaced with
+  `ButtonFace`/`ButtonText` system colors, and selected timeline rows use the
+  `Highlight`/`HighlightText` pair. No information is conveyed by color alone.
+- **Reduced-motion**: the `prefers-reduced-motion: reduce` media query disables
+  all CSS animations and transitions in the panel. Detail updates are plain text
+  rewrites — no fade or slide — so this preference is automatically respected.
+- **Dark mode**: a `prefers-color-scheme: dark` block inverts backgrounds and
+  rebalances badge contrast for dark DevTools themes.
 
-In the timeline list, operation names longer than 20 characters are shortened
-to `first8…last8` to keep each row compact. Hovering the label shows the full
-string in a native `title` tooltip.
+All CSS state variables are defined as custom properties in `:root` and
+overridden per media query, so a downstream fork can retheme the panel by
+changing the properties without touching any other selectors.
 
 ## Known limitations
 

@@ -6,6 +6,6 @@
   "description": "Manifest V3 browser extension for inspecting sorokit-core SDK operations in real time.",
   "scripts": {
     "package:chrome": "cd .. && zip -r devtools-extension/dist/sorokit-devtools-chrome.zip devtools-extension -x 'devtools-extension/dist/*' 'devtools-extension/node_modules/*'",
-    "test": "node --test panel.responsive.test.js"
+    "test": "node --test panel.responsive.test.js panel.a11y.test.js"
   }
 }
