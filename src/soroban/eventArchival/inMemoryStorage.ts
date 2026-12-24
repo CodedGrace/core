@@ -16,6 +16,7 @@ import type {
   StorageStats,
   TimeSeriesBucket,
   EventTypeCount,
+  EventReplayCursor,
 } from "./types";
 
 /**
@@ -26,14 +27,19 @@ import type {
  */
 export class InMemoryEventArchiveStorage implements EventArchiveStorage {
   private events: Map<string, ArchivedContractEvent> = new Map();
+  private eventsByReplayKey: Map<string, string> = new Map(); // replayKey -> id
   private eventsByContract: Map<string, Set<string>> = new Map();
   private eventsByType: Map<string, Set<string>> = new Map();
+  private cursors: Map<string, EventReplayCursor> = new Map();
 
   async store(events: ArchivedContractEvent[]): Promise<SorokitResult<void>> {
     try {
       for (const event of events) {
         // Store event
         this.events.set(event.id, event);
+
+        // Index by replay key
+        this.eventsByReplayKey.set(event.replayKey, event.id);
 
         // Index by contract
         if (!this.eventsByContract.has(event.contractId)) {
@@ -180,6 +186,9 @@ export class InMemoryEventArchiveStorage implements EventArchiveStorage {
         if (this.events.delete(event.id)) {
           deletedCount++;
 
+          // Remove from replay key index
+          this.eventsByReplayKey.delete(event.replayKey);
+
           // Remove from contract index
           this.eventsByContract.get(event.contractId)?.delete(event.id);
           if (this.eventsByContract.get(event.contractId)?.size === 0) {
@@ -205,6 +214,18 @@ export class InMemoryEventArchiveStorage implements EventArchiveStorage {
 
   async exists(eventId: string): Promise<boolean> {
     return this.events.has(eventId);
+  }
+
+  async existsByReplayKey(replayKey: string): Promise<boolean> {
+    return this.eventsByReplayKey.has(replayKey);
+  }
+
+  async getCursor(consumerId: string): Promise<EventReplayCursor | null> {
+    return this.cursors.get(consumerId) ?? null;
+  }
+
+  async saveCursor(consumerId: string, cursor: EventReplayCursor): Promise<void> {
+    this.cursors.set(consumerId, { ...cursor });
   }
 
   async getStats(): Promise<SorokitResult<StorageStats>> {
@@ -233,8 +254,10 @@ export class InMemoryEventArchiveStorage implements EventArchiveStorage {
    */
   clear(): void {
     this.events.clear();
+    this.eventsByReplayKey.clear();
     this.eventsByContract.clear();
     this.eventsByType.clear();
+    this.cursors.clear();
   }
 
   /**

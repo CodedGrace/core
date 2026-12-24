@@ -44,7 +44,7 @@
  * subscription.data.unsubscribe();
  */
 
-export { EventArchivalManager, queryContractEventArchive, calculateArchivedEventRate, getArchivedEventTimeSeries } from "./eventArchivalManager";
+export { EventArchivalManager, queryContractEventArchive, calculateArchivedEventRate, getArchivedEventTimeSeries, buildReplayKey } from "./eventArchivalManager";
 export { InMemoryEventArchiveStorage } from "./inMemoryStorage";
 
 export type {
@@ -60,4 +60,5 @@ export type {
   EventArchivalSubscription,
   ArchivalStats,
   StorageStats,
+  EventReplayCursor,
 } from "./types";

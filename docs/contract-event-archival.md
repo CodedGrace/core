@@ -169,6 +169,72 @@ const manager = new EventArchivalManager(storage, {
 });
 ```
 
+## Replay idempotency
+
+Archival consumers may restart and re-process events that were already archived.
+Two mechanisms prevent duplicate downstream writes:
+
+### Stable replay keys
+
+Every `ArchivedContractEvent` carries a `replayKey` derived from the event's
+contract ID, ledger sequence, event type, and event ID. This key is deterministic
+across process restarts, so it is safe to use as a deduplication token even when
+the upstream provider assigns different opaque IDs on replay.
+
+```ts
+import { buildReplayKey } from "sorokit-core/soroban/eventArchival";
+
+// Build the same key your storage adapter uses
+const key = buildReplayKey(contractId, ledger, eventType, eventId);
+
+// Check before writing downstream
+const alreadyProcessed = await myStorage.existsByReplayKey(key);
+if (!alreadyProcessed) {
+  await writeToDatabase(event);
+}
+```
+
+### Cursor-aware resumption
+
+Pass a stable `consumerId` to `archiveContractEvents`. After each successful
+batch write the manager persists a cursor (the highest ledger seen) so the
+consumer can resume from the correct position after a restart:
+
+```ts
+const result = await manager.archiveContractEvents(
+  "CONTRACT_ADDRESS",
+  undefined,
+  { horizonUrl: "https://horizon-testnet.stellar.org" },
+  "my-worker-id",   // <-- consumer ID
+);
+
+if (result.status === "ok") {
+  const subscription = result.data;
+
+  // On shutdown, the cursor is already saved. On restart, load it:
+  const cursor = await subscription.getCursor();
+  if (cursor) {
+    console.log("Resuming from ledger", cursor.lastLedger + 1);
+  }
+}
+```
+
+### Storage adapter responsibilities
+
+Custom storage adapters must implement the full `EventArchiveStorage` interface,
+including:
+
+| Method | Responsibility |
+|---|---|
+| `store(events)` | Persist events atomically; must be idempotent on the same `id` |
+| `existsByReplayKey(key)` | Return `true` if an event with this replay key was already stored |
+| `getCursor(consumerId)` | Return the last saved cursor for this consumer, or `null` |
+| `saveCursor(consumerId, cursor)` | Persist the cursor durably (called after each successful batch) |
+
+The `InMemoryEventArchiveStorage` reference implementation satisfies all four.
+Production adapters should wrap `saveCursor` in a transaction with the
+corresponding `store` call to prevent cursor advancement on partial writes.
+
 ### Monitoring Archival
 
 ```typescript

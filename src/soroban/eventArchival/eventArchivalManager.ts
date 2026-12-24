@@ -20,9 +20,28 @@ import type {
   EventArchiveQuery,
   ArchiveQueryResult,
   EventAggregation,
+  EventReplayCursor,
 } from "./types";
 import { ok, err, SorokitErrorCode } from "../../shared/response";
 import type { SorokitResult } from "../../shared/response";
+
+/**
+ * Build a stable replay key for an archived event.
+ *
+ * The key is derived from fields that are stable across process restarts
+ * and replay runs: contractId, ledger sequence, eventType, and event id.
+ * This makes it safe to use as a deduplication token.
+ *
+ * Format: `<contractId>:<ledger>:<eventType>:<id>`
+ */
+export function buildReplayKey(
+  contractId: string,
+  ledger: number,
+  eventType: string,
+  id: string,
+): string {
+  return `${contractId}:${ledger}:${eventType}:${id}`;
+}
 
 /**
  * Convert a live contract event to an archived event record.
@@ -48,6 +67,7 @@ function toArchivedEvent(event: ContractEvent): ArchivedContractEvent | null {
 
   return {
     id: String(event.id),
+    replayKey: buildReplayKey(String(event.contractId), event.ledger, eventType, String(event.id)),
     contractId: String(event.contractId),
     eventType,
     topics,
@@ -116,15 +136,23 @@ export class EventArchivalManager {
    * Subscribes to contract events and persists them to the storage adapter.
    * Storage failures do not interrupt the live event stream.
    *
+   * On startup the manager loads the persisted cursor for `consumerId` (when
+   * provided) so subscription can resume from the correct ledger after a
+   * process restart without re-processing already-archived events.
+   *
    * @param contractId - Contract address to monitor
    * @param filter - Optional event filter
    * @param options - Subscription options
-   * @returns Subscription handle with unsubscribe and stats
+   * @param consumerId - Optional stable consumer identifier used for cursor
+   *   persistence. When omitted the manager still deduplicates within the
+   *   current session via replay keys but does not persist a cursor.
+   * @returns Subscription handle with unsubscribe, stats, and cursor accessor
    */
   async archiveContractEvents(
     contractId: string,
     filter: ContractEventFilter | undefined,
     options: ContractEventSubscriptionOptions,
+    consumerId?: string,
   ): Promise<SorokitResult<EventArchivalSubscription>> {
     try {
       const stats: ArchivalStats = {
@@ -152,23 +180,26 @@ export class EventArchivalManager {
         let eventsToStore = batchToStore;
         if (this.deduplicate) {
           const deduped: ArchivedContractEvent[] = [];
-          const seenIds = new Set<string>();
+          const seenKeys = new Set<string>();
 
           for (const event of batchToStore) {
-            // Check if already in current batch
-            if (seenIds.has(event.id)) {
+            // Use stable replayKey for cross-restart deduplication
+            const key = event.replayKey;
+
+            // Check if already seen in current batch
+            if (seenKeys.has(key)) {
               stats.duplicateCount++;
               continue;
             }
 
-            // Check if already in storage
-            const exists = await this.storage.exists(event.id);
-            if (exists) {
+            // Check if already in storage by replay key (stable across restarts)
+            const existsByReplay = await this.storage.existsByReplayKey(key);
+            if (existsByReplay) {
               stats.duplicateCount++;
               continue;
             }
 
-            seenIds.add(event.id);
+            seenKeys.add(key);
             deduped.push(event);
           }
 
@@ -185,6 +216,18 @@ export class EventArchivalManager {
           if (storeResult.status === "ok") {
             stats.archivedCount += eventsToStore.length;
             stats.lastArchivedAt = Date.now();
+
+            // Advance the cursor to the highest ledger in this batch
+            const maxLedger = eventsToStore.reduce(
+              (max, e) => (e.ledger > max ? e.ledger : max),
+              0,
+            );
+            if (maxLedger > 0 && consumerId) {
+              await this.storage.saveCursor(consumerId, {
+                lastLedger: maxLedger,
+                updatedAt: Date.now(),
+              });
+            }
           } else {
             stats.errorCount++;
             if (this.onStorageError) {
@@ -247,6 +290,8 @@ export class EventArchivalManager {
           void flushBatch();
         },
         getStats: () => ({ ...stats }),
+        getCursor: () =>
+          consumerId ? this.storage.getCursor(consumerId) : Promise.resolve(null),
       });
     } catch (error) {
       return err(
