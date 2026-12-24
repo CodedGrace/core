@@ -63,24 +63,21 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
-## Network and endpoint health indicator
+## Responsive layout
 
-A health bar above the toolbar shows two separate labelled items:
+The panel stacks vertically at ≤ 480 px so it stays usable when the browser
+docks DevTools as a narrow side panel. At that breakpoint the timeline moves
+above the detail pane (instead of sitting side-by-side), and the timeline's
+height is capped at 40 vh so both sections remain visible without scrolling
+the whole page.
 
-| Label | What it shows |
-|-------|---------------|
-| **Network** | The Stellar network selected by the app (mainnet / testnet / futurenet / custom). Read from the `network` field in log record context. |
-| **Endpoint** | Health of the configured Soroban RPC endpoint: **Healthy**, **Degraded**, **Down**, or **Unknown**. |
+Long identifiers in the detail pane — Stellar public keys, transaction hashes,
+contract IDs — wrap across lines with `overflow-wrap: break-word` and
+`word-break: break-all`, so the pane never causes horizontal scrolling.
 
-Health state transitions:
-
-- Starts at **Unknown** — never assumes the endpoint is healthy before seeing a successful response.
-- Transitions to **Healthy** when any SDK operation succeeds (`status: "ok"`).
-- Transitions to **Degraded** when a timeout or rate-limit error is observed.
-- Transitions to **Down** when a network connectivity or RPC error is observed.
-- Transitions back to **Healthy** when a subsequent operation succeeds (recovery).
-
-Health is conveyed via both text label and background color so the indicator remains usable in high-contrast and color-blind contexts. The error message is shown in a truncated tooltip when the endpoint is degraded or down.
+In the timeline list, operation names longer than 20 characters are shortened
+to `first8…last8` to keep each row compact. Hovering the label shows the full
+string in a native `title` tooltip.
 
 ## Known limitations
 
