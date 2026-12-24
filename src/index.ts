@@ -1316,6 +1316,19 @@ export type {
   ContractStateReader,
 } from "./soroban/stateSnapshots";
 export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./soroban/stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./soroban/stateDiffView";
+export {
   optimizeContractArgs,
   analyzeArgumentEncoding,
 } from "./soroban/optimizeArgs";
