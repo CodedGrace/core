@@ -11,6 +11,28 @@ export interface EndpointHealth {
   latencyMs?: number;
 }
 
+/**
+ * Event emitted when the pool moves traffic away from a degraded endpoint
+ * and onto a backup. Applications can surface this in the UI without
+ * interrupting the in-flight request.
+ */
+export interface EndpointFailoverEvent {
+  /** The endpoint that was deprioritised due to failures. */
+  failedEndpoint: string;
+  /** The endpoint now serving requests. */
+  activeEndpoint: string;
+  /**
+   * Whether the active endpoint is the configured primary.
+   * `false` means a backup is currently handling traffic — a stale-read
+   * is possible if the primary and backup are not synchronised.
+   */
+  usingPrimary: boolean;
+  /** Consecutive failure count on the failed endpoint at the time of failover. */
+  consecutiveFailures: number;
+  /** Milliseconds until the failed endpoint re-enters the selection pool. */
+  recoveryIntervalMs: number;
+}
+
 export interface EndpointFailoverOptions {
   /** Number of failed requests before an endpoint is temporarily deprioritised. */
   failureThreshold?: number;
@@ -18,6 +40,16 @@ export interface EndpointFailoverOptions {
   recoveryIntervalMs?: number;
   /** Health probe interval used by startHealthMonitoring. */
   healthCheckIntervalMs?: number;
+  /**
+   * Called once each time the pool fails over from one endpoint to another.
+   * Fires on the same tick as the failing request — do not perform blocking
+   * work inside this callback.
+   *
+   * The callback receives an {@link EndpointFailoverEvent} so the application
+   * can show a non-blocking banner, update connection-status state, or log the
+   * transition without needing to poll `getHealth()` on every request.
+   */
+  onFailover?: (event: EndpointFailoverEvent) => void;
   /**
    * Optional EndpointRegistry reference (#147). When provided, `current`
    * uses score-based weighted selection instead of cursor rotation.
@@ -65,6 +97,7 @@ export class EndpointPool {
   private readonly recoveryIntervalMs: number;
   private readonly registryRef: EndpointRegistry | undefined;
   private readonly registryType: EndpointType;
+  private readonly onFailover: ((event: EndpointFailoverEvent) => void) | undefined;
   private monitor: ReturnType<typeof setInterval> | undefined;
   private cursor = 0;
 
@@ -76,6 +109,7 @@ export class EndpointPool {
     this.recoveryIntervalMs = Math.max(0, options.recoveryIntervalMs ?? DEFAULT_RECOVERY_INTERVAL_MS);
     this.registryRef = options.registryRef;
     this.registryType = options.registryType ?? "horizon";
+    this.onFailover = options.onFailover;
     for (const endpoint of this.endpoints) {
       this.states.set(endpoint, { endpoint, healthy: true, consecutiveFailures: 0 });
     }
@@ -120,13 +154,29 @@ export class EndpointPool {
     const current = this.states.get(normalized);
     if (!current) return;
     const failures = current.consecutiveFailures + 1;
+    const wasHealthy = current.healthy;
+    const nowHealthy = failures < this.failureThreshold;
     this.states.set(normalized, {
       ...current,
-      healthy: failures < this.failureThreshold,
+      healthy: nowHealthy,
       consecutiveFailures: failures,
       lastFailureAt: Date.now(),
       lastCheckedAt: Date.now(),
     });
+
+    // Fire the failover callback when this endpoint just crossed the threshold
+    // (healthy → unhealthy transition). This tells the application exactly once
+    // per degradation event, without requiring a polling loop on getHealth().
+    if (wasHealthy && !nowHealthy && this.onFailover) {
+      const activeEndpoint = this.current;
+      this.onFailover({
+        failedEndpoint: normalized,
+        activeEndpoint,
+        usingPrimary: activeEndpoint === this.primary,
+        consecutiveFailures: failures,
+        recoveryIntervalMs: this.recoveryIntervalMs,
+      });
+    }
   }
 
   getHealth(): EndpointHealth[] {
