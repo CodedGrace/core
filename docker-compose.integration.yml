@@ -1,0 +1,44 @@
+# Integration test profile: Redis + mock Soroban RPC
+#
+# Usage:
+#   docker compose -f docker-compose.integration.yml up -d
+#   RUN_INTEGRATION=1 npm run test:integration
+#   docker compose -f docker-compose.integration.yml down
+#
+# The make target wraps this sequence:
+#   make test-integration
+
+version: "3.9"
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mock-rpc:
+    image: mockserver/mockserver:5.15.0
+    ports:
+      - "1080:1080"
+    environment:
+      MOCKSERVER_LOG_LEVEL: "WARN"
+      MOCKSERVER_SERVER_PORT: "1080"
+      MOCKSERVER_INITIALIZATION_JSON_PATH: "/config/expectations.json"
+    volumes:
+      - ./tests/integration/fixtures/mock-rpc-expectations.json:/config/expectations.json:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://localhost:1080/mockserver/status | grep -q 'running'",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped

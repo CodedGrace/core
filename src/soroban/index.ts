@@ -746,3 +746,165 @@ export type {
   AuthEntryInspection,
   AuthorizationDiagnostic,
 } from "./authEntryInspector";
+
+// ─── Resource footprint comparison (#360) ─────────────────────────────────────
+export {
+  compareResourceFootprints,
+  footprintFromSimulation,
+} from "./resourceFootprintComparison";
+export type {
+  ResourceFootprintSample,
+  ResourceFootprintSampleContext,
+  ResourceFootprintComparison,
+  ResourceFootprintMetricComparison,
+  ResourceFootprintMetricKey,
+  ResourceFootprintMetricUnit,
+  ResourceFootprintMetricStatus,
+} from "./resourceFootprintComparison";
+
+// ─── Strict XDR argument validation (#372) ────────────────────────────────────
+export { validateArgsStrict, encodeContractArgsStrict } from "./strictArgDecoding";
+export type {
+  StrictArgIssue,
+  StrictArgValidationResult,
+  StrictArgOptions,
+} from "./strictArgDecoding";
+
+// ─── Multi-endpoint simulation comparison (#377) ──────────────────────────────
+export { compareSimulationEndpoints } from "./simulationComparison";
+export type {
+  SimulationEndpoint,
+  EndpointSimulationResult,
+  SimulationMismatch,
+  SimulationComparisonReport,
+} from "./simulationComparison";
+
+// ─── Snapshot restore target preflight validation (#370) ──────────────────────
+export { validateSnapshotRestoreTarget } from "./snapshotRestoreValidation";
+
+// ─── Contract upgrade preflight checks (#357) ─────────────────────────────────
+export { runUpgradePreflight } from "./upgradePreflight";
+export type {
+  UpgradePreflightOptions,
+  UpgradePreflightResult,
+  UpgradePreflightIdentity,
+  UpgradePreflightVersionCheck,
+  UpgradePreflightCompatibilityCheck,
+  VersionCheckStatus,
+} from "./upgradePreflight";
+
+// ─── Network capability cache (#366) ──────────────────────────────────────────
+export {
+  NetworkCapabilityCache,
+  buildCapabilityCacheKey,
+  sharedNetworkCapabilityCache,
+} from "./networkCapabilityCache";
+export type {
+  NetworkCapabilityCacheOptions,
+} from "./networkCapabilityCache";
+
+// ─── Ledger-aware TTL projection (#362) ───────────────────────────────────────
+export {
+  projectTtlExpiry,
+  projectTtlFromMissing,
+  TTL_PROJECTION_ASSUMPTIONS,
+} from "./ttlProjection";
+export type {
+  TtlProjectionInput,
+  TtlProjectionResult,
+  ProjectTtlOptions,
+} from "./ttlProjection";
+
+// ─── Invocation tree authorization diagnostics (#359) ─────────────────────────
+export {
+  buildInvocationTreeDiagnostic,
+  formatInvocationTreeDiagnostic,
+} from "./invocationTreeDiagnostics";
+export type {
+  InvocationTreeNode,
+  InvocationTreeDiagnostic,
+  InvocationNodeRelationship,
+  InvocationAuthStatus,
+} from "./invocationTreeDiagnostics";
+
+// ─── Simulation auth diagnostics (#361) ───────────────────────────────────────
+export { classifySimulationFailure, diagnoseSimulationResult } from "./simulationAuthDiagnostics";
+export type {
+  SimulationFailureKind,
+  SimulationAuthDiagnostic,
+} from "./simulationAuthDiagnostics";
+
+// ─── Contract client interface generator (#358) ───────────────────────────────
+export {
+  generateClientInterface,
+  mapSpecTypeTsType,
+} from "./contractClientGenerator";
+export type {
+  GeneratedClientInterface,
+  GeneratedFunction,
+  GeneratedParam,
+  SpecFunctionInput,
+  GenerateClientInterfaceOptions,
+} from "./contractClientGenerator";
+
+// ─── TTL extension policy (#510) ──────────────────────────────────────────────
+export {
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+} from "./contractDataTtl";
+export type {
+  ContractStorageDurability,
+  TtlExtensionAction,
+  TtlExtensionPolicy,
+  TtlExtensionDecision,
+  TtlFeeEvaluation,
+} from "./contractDataTtl";
+
+// ─── Normalized Soroban error identifiers (#374) ─────────────────────────────
+export {
+  SOROBAN_ERROR_IDENTIFIERS,
+  UNKNOWN_SOROBAN_ERROR_IDENTIFIER,
+  CONTRACT_ERROR_IDENTIFIER,
+  normalizeSorobanError,
+  normalizeDecodedContractError,
+  normalizeSorokitError,
+  describeSorobanErrorIdentifier,
+} from "./errorIdentifiers";
+export type {
+  SorobanErrorIdentifier,
+  SorobanErrorEvidenceKind,
+  SorobanErrorEvidence,
+  SorobanErrorProviderData,
+  NormalizedSorobanError,
+} from "./errorIdentifiers";
+
+// ─── Structured migration advisories from declared versions (#371) ───────────
+export {
+  parseDeclaredContractVersion,
+  compareDeclaredContractVersions,
+  recommendContractMigrationAdvisory,
+  contractMigrationAdvisoryFromSnapshots,
+  formatContractMigrationAdvisory,
+} from "./contractMigrationAdvisory";
+export type {
+  DeclaredContractMigrationStep,
+  DeclaredContractVersion,
+  ContractMigrationAdvisoryStatus,
+  ContractMigrationAdvisory,
+  ContractMigrationAdvisoryInput,
+} from "./contractMigrationAdvisory";
+
+// ─── Readable contract state diff view (#345) ─────────────────────────────────
+export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./stateDiffView";

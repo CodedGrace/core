@@ -1,0 +1,92 @@
+[
+  {
+    "id": "mock-rpc-get-network",
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "getNetwork" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"passphrase\":\"Test SDF Network ; September 2015\",\"protocolVersion\":\"21\",\"historyArchiveUrls\":[\"https://history.stellar.org/prd/core-testnet/core_testnet_001\"]}}"
+    },
+    "times": { "unlimited": true }
+  },
+  {
+    "id": "mock-rpc-simulate-transaction",
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "simulateTransaction" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"transactionData\":\"AAAAAQAAAAAAAAAB\",\"events\":[],\"minResourceFee\":\"1000\",\"results\":[{\"auth\":[],\"xdr\":\"AAAAAA==\"}],\"latestLedger\":\"100\"}}"
+    },
+    "times": { "unlimited": true }
+  },
+  {
+    "id": "mock-rpc-get-transaction",
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "getTransaction" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"SUCCESS\",\"latestLedger\":\"100\",\"latestLedgerCloseTime\":\"1700000000\",\"oldestLedger\":\"1\",\"oldestLedgerCloseTime\":\"1600000000\",\"applicationOrder\":1,\"envelopeXdr\":\"AAAAAQAAAAAAAAAB\",\"resultXdr\":\"AAAAAAAAAGQAAAAAAAAAAAAAAAA=\",\"resultMetaXdr\":\"AAAAAQAAAAAAAAAB\"}}"
+    },
+    "times": { "unlimited": true }
+  },
+  {
+    "id": "mock-rpc-send-transaction",
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "sendTransaction" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"PENDING\",\"hash\":\"abc123def456\",\"latestLedger\":\"100\",\"latestLedgerCloseTime\":\"1700000000\"}}"
+    },
+    "times": { "unlimited": true }
+  },
+  {
+    "id": "mock-rpc-get-latest-ledger",
+    "httpRequest": {
+      "method": "POST",
+      "path": "/",
+      "body": {
+        "type": "JSON",
+        "json": { "method": "getLatestLedger" },
+        "matchType": "ONLY_MATCHING_FIELDS"
+      }
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"id\":\"ledger-hash-100\",\"protocolVersion\":21,\"sequence\":100}}"
+    },
+    "times": { "unlimited": true }
+  }
+]

@@ -835,3 +835,14 @@ export type {
   WalletButtonAriaProps,
   WalletStatusAriaProps,
 } from "./walletSelection";
+
+// ─── Wallet permission summaries (#343) ───────────────────────────────────────
+export {
+  getWalletPermissionSummary,
+  getAllPermissionSummaries,
+} from "./permissionSummary";
+export type {
+  WalletOperationType,
+  PermissionItem,
+  WalletPermissionSummary,
+} from "./permissionSummary";

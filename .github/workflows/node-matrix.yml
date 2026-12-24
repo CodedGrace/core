@@ -1,4 +1,9 @@
-name: Node.js Runtime Matrix
+name: Node.js Matrix
+
+# Run typecheck and unit tests across all declared-supported Node.js major
+# versions (see engines field) on every push/PR targeting main or develop.
+# The existing ci.yml continues to own lint, build, and security jobs on a
+# single version, so this workflow does not duplicate that work.
 
 on:
   push:
@@ -7,13 +12,16 @@ on:
     branches: [main, develop]
 
 jobs:
-  node-matrix:
-    name: Node.js ${{ matrix.node-version }}
+  matrix:
+    name: Node ${{ matrix.node-version }} – ${{ matrix.job }}
     runs-on: ubuntu-latest
+
     strategy:
-      matrix:
-        node-version: ['18', '20', '22']
+      # Surface all failures at once rather than cancelling on the first one.
       fail-fast: false
+      matrix:
+        node-version: ["18", "20", "22"]
+        job: [typecheck, test]
 
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +37,17 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-fund
 
+      # ── typecheck ──────────────────────────────────────────────────────────
       - name: Typecheck
+        if: matrix.job == 'typecheck'
         run: npm run typecheck
 
+      # ── test ──────────────────────────────────────────────────────────────
+      # NODE_OPTIONS guards against OOM on constrained runners.
+      # E2E tests are skipped here because they require live Stellar
+      # credentials; they run separately via test:e2e when RUN_E2E=1.
       - name: Tests
+        if: matrix.job == 'test'
         run: npm run test
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"

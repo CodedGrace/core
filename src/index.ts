@@ -2421,3 +2421,71 @@ export type {
 // ─── Request Deduplication (#76) ─────────────────────────────────────────────
 export { createRequestDeduplicator } from "./network/requestDedup";
 export type { DedupConfig, RequestDeduplicator } from "./network/requestDedup";
+
+// ─── Normalized Soroban error identifiers (#374) ──────────────────────────────
+export {
+  SOROBAN_ERROR_IDENTIFIERS,
+  UNKNOWN_SOROBAN_ERROR_IDENTIFIER,
+  CONTRACT_ERROR_IDENTIFIER,
+  normalizeSorobanError,
+  normalizeDecodedContractError,
+  normalizeSorokitError,
+  describeSorobanErrorIdentifier,
+} from "./soroban/errorIdentifiers";
+export type {
+  SorobanErrorIdentifier,
+  SorobanErrorEvidenceKind,
+  SorobanErrorEvidence,
+  SorobanErrorProviderData,
+  NormalizedSorobanError,
+} from "./soroban/errorIdentifiers";
+
+// ─── Structured migration advisories from declared versions (#371) ────────────
+export {
+  parseDeclaredContractVersion,
+  compareDeclaredContractVersions,
+  recommendContractMigrationAdvisory,
+  contractMigrationAdvisoryFromSnapshots,
+  formatContractMigrationAdvisory,
+} from "./soroban/contractMigrationAdvisory";
+export type {
+  DeclaredContractMigrationStep,
+  DeclaredContractVersion,
+  ContractMigrationAdvisoryStatus,
+  ContractMigrationAdvisory,
+  ContractMigrationAdvisoryInput,
+} from "./soroban/contractMigrationAdvisory";
+
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./transaction/submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./transaction/submissionState";
+
+// ─── Readable contract state diff view (#345) ─────────────────────────────────
+export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./soroban/stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./soroban/stateDiffView";

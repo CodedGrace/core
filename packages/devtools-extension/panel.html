@@ -1,26 +1,111 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>sorokit-core</title>
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <div id="toolbar">
-      <button id="clear">Clear</button>
-      <label><input type="checkbox" id="pause" /> Pause</label>
-      <input id="filter" type="text" placeholder="Filter by operation, module, or error code..." />
-      <span id="count">0 events</span>
+    <a href="#timeline" id="skip-to-timeline" class="skip-link">
+      Skip to operation timeline
+    </a>
+
+    <header id="toolbar" role="toolbar" aria-label="Sorokit DevTools controls">
+      <div id="category-tabs" role="tablist" aria-label="Operation category">
+        <button type="button" role="tab" data-category="all" aria-selected="true" tabindex="0">
+          All
+        </button>
+        <button type="button" role="tab" data-category="network" aria-selected="false" tabindex="-1">
+          Network
+        </button>
+        <button type="button" role="tab" data-category="transaction" aria-selected="false" tabindex="-1">
+          Transaction
+        </button>
+        <button type="button" role="tab" data-category="contract" aria-selected="false" tabindex="-1">
+          Contract
+        </button>
+        <button type="button" role="tab" data-category="wallet" aria-selected="false" tabindex="-1">
+          Wallet
+        </button>
+      </div>
+
+      <button id="clear" type="button" aria-label="Clear captured events">Clear</button>
+      <label for="pause" class="pause-label">
+        <input type="checkbox" id="pause" /> Pause
+      </label>
       <label style="margin-left:12px">
         <input type="checkbox" id="show-stream-timeline" />
         Stream timeline
       </label>
-    </div>
+      <label style="margin-left:12px">
+        <input type="checkbox" id="show-error-groups" />
+        Group errors
+      </label>
+      <input
+        id="filter"
+        type="search"
+        aria-label="Filter operations"
+        placeholder="Filter by operation, module, or error code... (/)"
+      />
+      <span id="count" role="status" aria-live="polite">0 events</span>
+    </header>
+
+    <div id="health-container" aria-live="polite"></div>
     <div id="stream-summary" aria-live="polite" role="status" style="display:none"></div>
-    <div id="layout">
-      <ul id="timeline" role="list" aria-label="SDK operation timeline"></ul>
-      <pre id="details">Select an event to see full context.</pre>
-    </div>
+    <div id="error-groups" role="region" aria-label="RPC error groups" style="display:none"></div>
+
+    <main id="layout">
+      <ul
+        id="timeline"
+        role="listbox"
+        aria-label="SDK operation timeline"
+        tabindex="0"
+      ></ul>
+
+      <section id="details-panel" role="region" aria-label="Operation details">
+        <div id="details-header">
+          <span id="details-title">Event details</span>
+          <button
+            id="copy-details"
+            type="button"
+            aria-label="Copy selected event details"
+            disabled
+          >
+            Copy details
+          </button>
+          <button id="close-detail" aria-label="Close event detail" hidden>✕ Close</button>
+        </div>
+        <div id="details-pane" role="region" aria-label="Event details">
+          <div id="simulation-detail" hidden>
+            <section class="sim-section" id="sim-status-section" aria-labelledby="sim-status-heading">
+              <h2 id="sim-status-heading" class="sim-heading">Status</h2>
+              <div id="sim-status-body"></div>
+            </section>
+            <section class="sim-section" id="sim-diagnostics-section" aria-labelledby="sim-diag-heading">
+              <h2 id="sim-diag-heading" class="sim-heading">Diagnostics</h2>
+              <div id="sim-diagnostics-body"></div>
+            </section>
+            <section class="sim-section" id="sim-resources-section" aria-labelledby="sim-res-heading">
+              <h2 id="sim-res-heading" class="sim-heading">Resource Estimates <span class="estimate-note">(pre-flight only — not confirmed outcomes)</span></h2>
+              <div id="sim-resources-body"></div>
+            </section>
+            <section class="sim-section" id="sim-action-section" aria-labelledby="sim-action-heading">
+              <h2 id="sim-action-heading" class="sim-heading">Required Action</h2>
+              <div id="sim-action-body"></div>
+            </section>
+            <details class="sim-raw">
+              <summary>Raw context</summary>
+              <pre id="sim-raw-pre"></pre>
+            </details>
+          </div>
+          <pre id="details" role="log" tabindex="0" aria-live="polite">Select an event to see full context.</pre>
+        </div>
+      </section>
+    </main>
+
+    <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <script src="strings.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>
