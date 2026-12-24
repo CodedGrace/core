@@ -773,6 +773,21 @@ export type {
   SigningRequest,
   SigningStatus,
 } from "./signingCoordinator";
+export {
+  buildMultiSigProgressView,
+  buildMultiSigProgressFromSigningRequest,
+} from "./multiSigProgress";
+export type {
+  MultiSigSignerStatus,
+  MultiSigCollectionStatus,
+  MultiSigSignerDescriptor,
+  MultiSigSignerFailure,
+  MultiSigProgressInput,
+  MultiSigSignerProgressItem,
+  MultiSigProgressA11y,
+  MultiSigProgressView,
+  SigningRequestProgressOptions,
+} from "./multiSigProgress";
 // ─── Transaction simulation and safe execution preview (#612) ─────────────────
 export { previewTransaction } from "./simulationPreview";
 export type {
