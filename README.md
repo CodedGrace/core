@@ -1262,6 +1262,7 @@ Examples are type-checked against the SDK source with `npm run typecheck:example
 - ✅ **Multi-Signature Support** - Build and manage multi-sig transactions
 - ✅ **Path Payments** - Advanced path payment calculations
 - ✅ **Transaction History** - Export and query historical transactions with flexible formats
+- ✅ **Visibility-Aware Streams** - Opt-in pause/resume of account and transaction subscriptions when a browser tab is hidden, with a typed error result outside browsers (#280)
 - ✅ **Wallet Adapters** - Hana and SWK signing adapters for extended wallet support
 - ✅ **Balance Alerts** - Monitor account balance changes in real-time
 - ✅ **Activity Summaries** - Aggregate account activity metrics and analytics

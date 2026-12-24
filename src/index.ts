@@ -318,6 +318,21 @@ export type {
   CursorStore,
   EventDeduplicationStore,
 } from "./streaming/cursorStore";
+// ─── Visibility-aware stream lifecycle (#280) ─────────────────────────────────
+export {
+  createVisibilityAwareStream,
+  createVisibilityLifecycle,
+  readVisibilityState,
+  resolveVisibilityTarget,
+} from "./streaming/visibilityLifecycle";
+export type {
+  VisibilityAwareStreamHandle,
+  VisibilityAwareStreamOptions,
+  VisibilityLifecycleHandle,
+  VisibilityLifecycleOptions,
+  VisibilityListenerTarget,
+  VisibilityState,
+} from "./streaming/visibilityLifecycle";
 export type {
   CheckNetworkHealthOptions,
   NetworkEndpointHealth,
