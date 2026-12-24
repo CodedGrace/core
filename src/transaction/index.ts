@@ -1,5 +1,15 @@
 import { Asset, Memo } from "@stellar/stellar-sdk";
 export { AtomicOrchestrator, orchestrate } from "./atomicOrchestrator";
+export {
+  buildTransactionDiagnosticSummary,
+  serializeDiagnosticSummary,
+  copyDiagnosticSummaryToClipboard,
+} from "./diagnosticSummary";
+export type {
+  TransactionDiagnosticSummary,
+  DiagnosticSummaryInput,
+  DiagnosticOperation,
+} from "./diagnosticSummary";
 export type {
   AtomicExecutionResult,
   AtomicFailureContext,
