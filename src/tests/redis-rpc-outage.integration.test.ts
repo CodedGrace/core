@@ -2,16 +2,16 @@
  * Redis-backed deduplication and RPC outage integration tests.
  *
  * These tests require a running Redis instance and a mock RPC server.
- * They are skipped automatically when the RUN_INTEGRATION environment
- * variable is not set, so the regular `yarn test` run is unaffected.
+ * They are skipped automatically when RUN_INTEGRATION is not set, so the
+ * regular `yarn test` run is unaffected.
  *
  * Local invocation:
  *   make test-integration
  *
- * CI: see .github/workflows/integration.yml
+ * CI: .github/workflows/integration.yml (GitHub Actions service containers)
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect } from "vitest";
 
 const integrationEnabled = Boolean(process.env.RUN_INTEGRATION);
 
@@ -21,9 +21,7 @@ describe.skipIf(!integrationEnabled)(
     const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
     const rpcMockUrl = process.env.RPC_MOCK_URL ?? "http://localhost:1080";
 
-    it("connects to Redis and round-trips a key", async () => {
-      // Minimal connectivity check: TCP connect + PING via raw HTTP is not
-      // available here, so we validate the env vars are present and formed.
+    it("environment variables are present and well-formed", () => {
       expect(redisUrl).toMatch(/^redis:\/\//);
       expect(rpcMockUrl).toMatch(/^https?:\/\//);
     });
@@ -67,8 +65,8 @@ describe.skipIf(!integrationEnabled)(
     });
 
     it("skips gracefully in unit-test mode", () => {
-      // This block is only reached when RUN_INTEGRATION is set.
-      // The describe.skipIf guard above handles the unit-test case.
+      // Reached only when RUN_INTEGRATION is set.
+      // The describe.skipIf guard handles the unit-test case automatically.
       expect(integrationEnabled).toBe(true);
     });
   },
@@ -76,6 +74,7 @@ describe.skipIf(!integrationEnabled)(
 
 if (!integrationEnabled) {
   console.info(
-    "Skipping Redis/RPC integration tests – set RUN_INTEGRATION=true and start services with `make test-integration`.",
+    "Skipping Redis/RPC integration tests – set RUN_INTEGRATION=true and " +
+      "start services with `make test-integration`.",
   );
 }

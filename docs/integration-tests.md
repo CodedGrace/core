@@ -1,8 +1,8 @@
 # Integration Tests
 
 Integration tests exercise Redis-backed deduplication and RPC outage paths
-against real service containers. The regular `yarn test` run skips them
-automatically; they activate only when `RUN_INTEGRATION=true` is set.
+against real service containers.  The regular `yarn test` run skips them
+automatically; they only activate when `RUN_INTEGRATION=true` is set.
 
 ## Running locally
 
@@ -15,7 +15,7 @@ make test-integration
 This command:
 
 1. Starts Redis (`redis:7-alpine`) and a MockServer RPC sidecar via the
-   `integration` Docker Compose profile and waits for health checks.
+   `integration` Docker Compose profile.
 2. Runs only tests whose paths include `integration`.
 3. Tears down the containers when the run finishes (pass or fail).
 
@@ -23,9 +23,7 @@ To leave the containers running for iterative development:
 
 ```bash
 docker compose --profile integration up -d --wait
-REDIS_URL=redis://localhost:6379 RPC_MOCK_URL=http://localhost:1080 \
-  RUN_INTEGRATION=true yarn test --testPathPattern='integration'
-
+REDIS_URL=redis://localhost:6379 RPC_MOCK_URL=http://localhost:1080 RUN_INTEGRATION=true yarn test --testPathPattern='integration'
 # When finished:
 make test-integration-down
 ```
@@ -34,7 +32,7 @@ make test-integration-down
 
 The `.github/workflows/integration.yml` workflow runs automatically on every
 push and pull request to `main` or `develop` using GitHub Actions service
-containers. No Docker socket or compose file is needed in CI.
+containers.  No Docker socket or compose file is needed in CI.
 
 ## Skipping
 

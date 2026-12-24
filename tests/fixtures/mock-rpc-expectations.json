@@ -13,9 +13,8 @@
       "statusCode": 200,
       "headers": { "Content-Type": ["application/json"] },
       "body": {
-        "jsonPath": "$.id",
-        "type": "JSON",
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"SUCCESS\",\"latestLedger\":1000,\"latestLedgerCloseTime\":1700000000}}"
+        "type": "STRING",
+        "string": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"SUCCESS\",\"latestLedger\":1000,\"latestLedgerCloseTime\":1700000000}}"
       }
     }
   },
@@ -33,8 +32,8 @@
       "statusCode": 200,
       "headers": { "Content-Type": ["application/json"] },
       "body": {
-        "type": "JSON",
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"PENDING\",\"hash\":\"abc123def456\"}}"
+        "type": "STRING",
+        "string": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"status\":\"PENDING\",\"hash\":\"abc123def456\"}}"
       }
     }
   }

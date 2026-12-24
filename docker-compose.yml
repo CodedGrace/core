@@ -1,7 +1,8 @@
 version: "3.9"
 
-# Default profile: nothing.
+# Default profile: no services started.
 # Use `--profile integration` to start Redis and the mock RPC sidecar.
+# See: make test-integration
 
 services:
   redis:
