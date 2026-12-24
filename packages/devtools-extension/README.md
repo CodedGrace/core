@@ -63,6 +63,21 @@ dispatched by the page's own script, even on the same `window` object — only
 - A duration per operation, computed by pairing each operation's `start`
   record with its matching completion record
 
+## Simulation result detail
+
+When you click on a `soroban.simulate` or `simulateTransaction` event in the timeline, the detail pane switches to a structured view with four sections:
+
+| Section | Contents |
+|---------|----------|
+| **Status** | Whether the simulation succeeded, failed, or succeeded with warnings. Estimated fee in stroops. |
+| **Diagnostics** | Error messages, error codes, missing resource field warnings. |
+| **Resource Estimates** | CPU instructions, read/write bytes, ledger entry counts, and fee breakdown components. Labelled as pre-flight estimates — not confirmed transaction outcomes. |
+| **Required Action** | Guidance specific to the failure type: XDR errors, timeouts, connectivity failures, contract logic errors, or incomplete resource data. |
+
+The raw context JSON is always preserved under a collapsible **Raw context** disclosure element for full inspection.
+
+All sections are keyboard-navigable: use Tab to reach timeline items, and Enter or Space to select them.
+
 ## Known limitations
 
 - **Cache hit/miss is not separately surfaced.** `withLogging` records don't
