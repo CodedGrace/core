@@ -150,6 +150,9 @@ export type {
 } from "./contractMetadataCompatibility";
 export {
   decodeContractError,
+  decodeContractErrorSafe,
+  createContractErrorMap,
+  mergeContractErrorMaps,
   decodeNestedContractFailure,
   formatNestedContractFailure,
   DEFAULT_CONTRACT_ERROR_MAP,
@@ -168,8 +171,10 @@ export {
 export type {
   ContractErrorInfo,
   ContractErrorMap,
+  ContractErrorMapEntry,
   ContractErrorDecodeOptions,
   DecodedContractError,
+  InvocationTraceEntry,
   NestedContractFailureNode,
   NestedContractFailureTree,
 } from "./contractErrors";
