@@ -56,7 +56,7 @@ It is deliberately stateless and framework-agnostic. It runs in Node, the browse
 - [Video Tutorials](#video-tutorials)
 - [New in This Release](#new-in-this-release)
 - [Design Principles](#design-principles)
-- [Software Bill of Materials (SBOM)](#software-bill-of-materials-sbom)
+- [License Policy](#license-policy)
 - [License](#license)
 
 ---
@@ -699,53 +699,54 @@ For a side-by-side comparison of `stellar-sdk` patterns vs `sorokit-core`, see [
 
 ---
 
-## Software Bill of Materials (SBOM)
+## License Policy
 
-Every GitHub release includes a `sbom.cdx.json` attachment in
-[CycloneDX JSON](https://cyclonedx.org/) format. It lists every direct and
-transitive component from the exact `package-lock.json` used for that release.
+The CI `license-check` workflow (`.github/workflows/license-check.yml`) runs on every push and pull request and validates every direct and transitive dependency's SPDX license identifier against the allowlist in `license-policy.json`.
 
-### What it contains
+### Allowed licenses
 
-| Field | Value |
-|---|---|
-| Format | CycloneDX JSON |
-| Scope | All `node_modules` entries from `package-lock.json` (direct + transitive) |
-| Timestamps | Omitted (`--output-reproducible`) so reruns from the same lockfile are byte-identical |
+The current allowlist covers the permissive licenses present in the dependency tree:
 
-### Download
-
-Each release asset page on GitHub includes `sbom.cdx.json`. The same file is
-also retained as a workflow artifact for 90 days.
-
-### Regenerate locally
-
-```bash
-# Requires Node ≥16 and internet access on the first run (npx caches after that)
-npm run sbom
-# Output: sbom.cdx.json at the repo root
+```
+MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0,
+BlueOak-1.0.0, Unlicense, CC0-1.0, 0BSD, Python-2.0,
+(MIT AND BSD-3-Clause), (MIT OR CC0-1.0)
 ```
 
-Or run the generator directly:
+### Approving an exception
+
+If a dependency carries a license not on the allowlist, open a PR that adds an entry to the `exceptions` array in `license-policy.json`:
+
+```json
+{
+  "package": "node_modules/some-package",
+  "license": "LGPL-2.1-only",
+  "reason": "Required by X; legal sign-off obtained on YYYY-MM-DD.",
+  "approvedBy": "github-username",
+  "approvedDate": "YYYY-MM-DD"
+}
+```
+
+The PR description must include the dependency name, the license, and the business or legal justification.
+
+### Unknown licenses
+
+`unknownLicensePolicy` in `license-policy.json` controls behaviour when a dependency has no `license` field:
+
+| Value | Behaviour |
+|---|---|
+| `"fail"` | CI fails (default) |
+| `"warn"` | CI passes, warning printed to stdout |
+
+### Run locally
 
 ```bash
-npx @cyclonedx/cyclonedx-npm@latest \
-  --output-format JSON \
-  --output-file sbom.cdx.json \
-  --output-reproducible \
-  --package-lock-only
+npm run licenses:check
 ```
 
 ### Failure behaviour
 
-The CI workflow (`sbom.yml`) fails visibly if:
-
-- The generator exits non-zero.
-- `sbom.cdx.json` is missing or empty after generation.
-- The JSON is unparseable or contains zero components.
-- The upload to the release asset page fails.
-
-There are no success-shaped fallbacks.
+The check script prints every violation before exiting — no early bail-out — so the full picture is visible in one CI run. There are no success-shaped fallbacks.
 
 ---
 

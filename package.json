@@ -94,7 +94,7 @@
     "size:check": "node scripts/check-bundle-size.mjs",
     "analyze:unused": "node scripts/analyzeUnused.js",
     "analyze:bundle": "node scripts/analyze-bundle.js",
-    "sbom": "node scripts/generate-sbom.mjs"
+    "licenses:check": "node scripts/check-licenses.mjs"
   },
   "keywords": [
     "stellar",
