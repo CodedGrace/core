@@ -14,6 +14,7 @@ export * from "./logger";
 export * from "./devtoolsBridge";
 export * from "./metrics";
 export * from "./response";
+export * from "./abort";
 export * from "./utils";
 export * from "./tracing";
 // Note: shared/types.ts re-exports from the above — do not re-export it here

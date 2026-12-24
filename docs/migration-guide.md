@@ -233,6 +233,9 @@ if (result.status === "error") {
     case "OPERATION_TIMEOUT":
       // request timed out — safe to retry
       break;
+    case "OPERATION_ABORTED":
+      // your own AbortController fired — start a fresh call if still needed
+      break;
   }
 }
 ```
@@ -273,7 +276,18 @@ const kit = new StellarWalletsKit({
 });
 
 const adapter = new FreighterAdapter(kit);
-const conn = await client.wallet.connect(adapter);
+
+// Connection waits are cancellable (#282): pass an AbortSignal alongside the
+// other WalletConnectOptions (timeoutMs, maxRetries, backoffMs, onProgress).
+const ac = new AbortController();
+setTimeout(() => ac.abort(), 5_000); // e.g. a “Cancel” button calls ac.abort()
+
+const conn = await client.wallet.connect(adapter, { signal: ac.signal });
+
+if (conn.status === "error" && conn.error.code === "OPERATION_ABORTED") {
+  // the caller aborted before the wallet finished initializing — retry with a
+  // fresh call if the user asks again
+}
 
 if (conn.status === "ok") {
   const { publicKey } = conn.data;

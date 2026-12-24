@@ -1,6 +1,12 @@
 import { ok, err, SorokitErrorCode } from "../shared/response";
 import type { SorokitResult } from "../shared/response";
 import type { SorokitCache } from "../shared/cache";
+import {
+  abortableSleep,
+  callerAbortResult,
+  isCallerAbortError,
+  rejectOnAbort,
+} from "../shared/abort";
 import type {
   WalletAdapter,
   WalletConnectOptions,
@@ -53,15 +59,18 @@ function isNonRetryableError(
   return false;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /**
  * Connect a wallet via its adapter and return the resolved `WalletState`.
  *
  * Supports connection progress updates, a default 30-second connection timeout,
  * and retries with exponential backoff for transient failures.
+ *
+ * Cancellation (#282): pass `options.signal` to abort a pending connection.
+ * An aborted call resolves to `SorokitErrorCode.OPERATION_ABORTED` — distinct
+ * from `OPERATION_TIMEOUT` — before any adapter interaction when the signal is
+ * already fired, and during a connect wait, its timeout window, or a retry
+ * backoff otherwise. Retries stop at the point of abort and the signal's
+ * `abort` listener is removed once the call settles.
  *
  * @param adapter - The wallet adapter to connect through (e.g. `FreighterAdapter`).
  * @param cacheOrOptions - Optional SorokitCache instance or WalletConnectOptions configuration object.
@@ -101,7 +110,9 @@ async function connectWalletImpl(
   const maxRetries = options?.maxRetries ?? DEFAULT_MAX_RETRIES;
   const backoffMs = options?.backoffMs ?? DEFAULT_BACKOFF_MS;
   const onProgress = options?.onProgress;
+  const signal = options?.signal;
   const adapterName = getAdapterDisplayName(adapter.walletType);
+  const abortMessage = `The ${adapterName} connection was aborted by the caller.`;
 
   const notifyProgress = (
     state: WalletConnectionProgress["state"],
@@ -126,6 +137,39 @@ async function connectWalletImpl(
     }
   };
 
+  const abortResult = (): SorokitResult<WalletState> =>
+    callerAbortResult<WalletState>(`${adapterName} connection`, signal);
+
+  const notifyAborted = (attempt: number, isRetry: boolean): SorokitResult<WalletState> => {
+    notifyProgress("failed", attempt, isRetry, abortMessage, false);
+    span?.setAttribute("wallet.aborted", true);
+    return abortResult();
+  };
+
+  /**
+   * Wait out the exponential backoff, honouring `signal`.
+   * Returns false when the caller aborted during the wait.
+   */
+  const backoff = async (attempt: number): Promise<boolean> => {
+    try {
+      await abortableSleep(
+        backoffMs * Math.pow(2, attempt - 1),
+        signal,
+        `${adapterName} connection`,
+      );
+      return true;
+    } catch (cause) {
+      if (!isCallerAbortError(cause)) throw cause;
+      return false;
+    }
+  };
+
+  // Abort before any adapter interaction: no wallet prompt is opened and no
+  // cache/persistence state is touched (#282).
+  if (signal?.aborted) {
+    return notifyAborted(1, false);
+  }
+
   if (!adapter.isAvailable()) {
     const errorMsg = `Install the ${adapterName} extension and try again.`;
     notifyProgress("failed", 1, false, errorMsg, false);
@@ -137,6 +181,12 @@ async function connectWalletImpl(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     const isRetry = attempt > 1;
+
+    // Abort between retries: stop before re-prompting the wallet (#282).
+    if (signal?.aborted) {
+      return notifyAborted(attempt, isRetry);
+    }
+
     notifyProgress("connecting", attempt, isRetry);
 
     let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -156,7 +206,11 @@ async function connectWalletImpl(
     try {
       const connectPromise = adapter.connect();
       connectPromise.catch(() => {});
-      const rawResult = await Promise.race([connectPromise, timeoutPromise]);
+      const rawResult = await rejectOnAbort(
+        Promise.race([connectPromise, timeoutPromise]),
+        signal,
+        `${adapterName} connection`,
+      );
 
       if (timerId !== null) {
         clearTimeout(timerId);
@@ -171,7 +225,7 @@ async function connectWalletImpl(
         );
         notifyProgress("failed", attempt, isRetry, timeoutErrorMsg, true);
         if (attempt >= maxRetries) return lastError;
-        await sleep(backoffMs * Math.pow(2, attempt - 1));
+        if (!(await backoff(attempt))) return notifyAborted(attempt, isRetry);
         continue;
       }
 
@@ -193,7 +247,7 @@ async function connectWalletImpl(
         notifyProgress("failed", attempt, isRetry, errorMsg, false);
         if (attempt >= maxRetries)
           return rawResult as SorokitResult<WalletState>;
-        await sleep(backoffMs * Math.pow(2, attempt - 1));
+        if (!(await backoff(attempt))) return notifyAborted(attempt, isRetry);
         continue;
       }
 
@@ -224,6 +278,10 @@ async function connectWalletImpl(
         timerId = null;
       }
 
+      if (isCallerAbortError(cause)) {
+        return notifyAborted(attempt, isRetry);
+      }
+
       if (timedOut) {
         const timeoutErrorMsg = `The wallet connection timed out after ${Math.round(timeoutMs / 1000)} seconds. Make sure your wallet is open and try again.`;
         lastError = err(
@@ -232,7 +290,7 @@ async function connectWalletImpl(
         );
         notifyProgress("failed", attempt, isRetry, timeoutErrorMsg, true);
         if (attempt >= maxRetries) return lastError;
-        await sleep(backoffMs * Math.pow(2, attempt - 1));
+        if (!(await backoff(attempt))) return notifyAborted(attempt, isRetry);
         continue;
       }
 
@@ -240,7 +298,7 @@ async function connectWalletImpl(
       lastError = err(SorokitErrorCode.WALLET_CONNECT_FAILED, errorMsg, cause);
       notifyProgress("failed", attempt, isRetry, errorMsg, false);
       if (attempt >= maxRetries) return lastError;
-      await sleep(backoffMs * Math.pow(2, attempt - 1));
+      if (!(await backoff(attempt))) return notifyAborted(attempt, isRetry);
     }
   }
 

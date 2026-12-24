@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSorokitClient } from "./createSorokitClient";
 import type { SorokitClient } from "./createSorokitClient";
+import { SorokitErrorCode } from "../shared/response";
+import { WalletType } from "../wallet/types";
+import type { WalletAdapter } from "../wallet/types";
+import { ok } from "../shared/response";
 
 /**
  * SorokitClient type/runtime shape (#786).
@@ -98,5 +102,63 @@ describe("stellar-sdk version compatibility check wiring (#865)", () => {
 
     expect(result.status).toBe("ok");
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("wallet.connect abort support (#282)", () => {
+  function createTestClient(): SorokitClient {
+    const result = createSorokitClient({ network: "testnet" });
+    if (result.status === "error") {
+      throw new Error(`test setup failed: ${result.error.message}`);
+    }
+    return result.data;
+  }
+
+  function abortedAdapter(): WalletAdapter {
+    return {
+      walletType: WalletType.FREIGHTER,
+      isAvailable: () => true,
+      connect: vi.fn(async () => ok("GABC")),
+      disconnect: vi.fn(async () => ok(undefined)),
+      signTransaction: vi.fn(async () => ok("signed-xdr")),
+    };
+  }
+
+  it("returns OPERATION_ABORTED before cache/persistence recovery when the signal already fired", async () => {
+    const client = createTestClient();
+    const controller = new AbortController();
+    controller.abort();
+    const adapter = abortedAdapter();
+
+    const result = await client.wallet.connect(adapter, {
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.OPERATION_ABORTED);
+    }
+    expect(adapter.connect).not.toHaveBeenCalled();
+  });
+
+  it("returns OPERATION_ABORTED when the signal fires while the wallet prompt is pending", async () => {
+    const client = createTestClient();
+    const controller = new AbortController();
+    const adapter = abortedAdapter();
+    vi.spyOn(adapter, "connect").mockImplementation(
+      () => new Promise(() => undefined) as never,
+    );
+
+    const connecting = client.wallet.connect(adapter, {
+      timeoutMs: 60_000,
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    const result = await connecting;
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error.code).toBe(SorokitErrorCode.OPERATION_ABORTED);
+    }
   });
 });

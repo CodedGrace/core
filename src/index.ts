@@ -1426,6 +1426,7 @@ export {
   isLedgerExecutionError,
   classifyErrorDomain,
 } from "./shared/response";
+export { isCallerAbortError } from "./shared/abort";
 export type {
   RecoveryAttempt,
   RecoveryGuidance,
@@ -2215,7 +2216,7 @@ export type {
  */
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
-export type { LazyModule, LazyModuleName } from "./lazy";
+export type { LazyModule, LazyModuleName, LazyLoadOptions } from "./lazy";
 
 // ─── On-chain governance (#686, #785, #788) ──────────────────────────────────
 // The unrelated #456 stub module (src/governance/, permanent no-op

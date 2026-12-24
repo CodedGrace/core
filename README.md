@@ -238,10 +238,28 @@ Documentation is only live after the workflow and GitHub Pages deployment succee
 
 ```ts
 client.wallet.connect(adapter); // → SorokitResult<WalletState>
+client.wallet.connect(adapter, { signal }); // cancellable (#282) → SorokitResult<WalletState>
 client.wallet.disconnect(adapter); // → SorokitResult<WalletState>
 client.wallet.signTransaction(adapter, input); // → SorokitResult<string>
 client.wallet.emptyState(); // → SorokitResult<WalletState>
 ```
+
+Wallet connection waits for a browser extension to initialize, which can take
+longer than a Horizon read. Pass an `AbortSignal` to cancel that wait (#282):
+
+```ts
+const ac = new AbortController();
+cancelButton.addEventListener("click", () => ac.abort());
+
+const conn = await client.wallet.connect(adapter, { signal: ac.signal });
+if (conn.status === "error" && conn.error.code === "OPERATION_ABORTED") {
+  // aborted before the wallet finished initializing — retry with a fresh call
+}
+```
+
+An already-fired signal returns `OPERATION_ABORTED` without opening a wallet
+prompt; aborting mid-wait stops retries and backoff. The same result code is
+returned by `loadModule(name, { signal })` for cancelled lazy module loads.
 
 ### `account`
 
