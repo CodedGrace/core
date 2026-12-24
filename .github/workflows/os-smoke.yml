@@ -1,0 +1,88 @@
+name: OS Smoke Checks
+
+# Validates that the package installs, builds, and exports correctly on
+# macOS and Windows.  Path separators, shell differences, and packaging
+# assumptions that Linux CI misses are caught here.
+#
+# Failure behaviour
+# -----------------
+# fail-fast is disabled so both OS results are always visible.
+# Any step that exits non-zero fails the job immediately — there are no
+# success-shaped fallbacks.
+#
+# Credentials
+# -----------
+# No live Stellar credentials are required.  The smoke check only validates
+# install, build, and public import resolution using the built CommonJS
+# bundle — it does not invoke any network endpoints.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  smoke:
+    name: Smoke – ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Pin to Node 20 (LTS) for the smoke run — the matrix in
+      # node-matrix.yml already covers all supported versions on Linux.
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-fund
+
+      # Build produces dist/ which the import smoke check requires.
+      - name: Build package
+        run: npm run build
+
+      # Verify that the built CommonJS bundle can be loaded and that the
+      # primary public export resolves without error.  Uses node directly
+      # so the check is shell-agnostic on both Windows and macOS.
+      - name: Verify public import (CJS)
+        run: >
+          node -e "
+          const m = require('./dist/index.js');
+          if (typeof m.createSorokitClient !== 'function') {
+            process.stderr.write('createSorokitClient not exported\n');
+            process.exit(1);
+          }
+          if (typeof m.SorokitErrorCode !== 'object') {
+            process.stderr.write('SorokitErrorCode not exported\n');
+            process.exit(1);
+          }
+          process.stdout.write('public import OK\n');
+          "
+
+      # Validate the ESM bundle via Node's --input-type flag so we don't
+      # depend on a .mjs wrapper script (avoids Windows path quoting issues).
+      - name: Verify public import (ESM)
+        run: >
+          node --input-type=module -e "
+          import { createSorokitClient, SorokitErrorCode } from './dist/index.mjs';
+          if (typeof createSorokitClient !== 'function') process.exit(1);
+          if (typeof SorokitErrorCode !== 'object') process.exit(1);
+          process.stdout.write('ESM public import OK\n');
+          "
+
+      # Run the focused smoke test suite (no network, no credentials).
+      - name: Run smoke tests
+        run: npm run test -- --reporter=verbose src/tests/os-smoke.test.ts
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"

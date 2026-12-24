@@ -1162,6 +1162,29 @@ await disableTelemetry();
 
 ---
 
+## CI and Compatibility
+
+### macOS and Windows smoke checks
+
+The `os-smoke` workflow (`.github/workflows/os-smoke.yml`) runs on
+`macos-latest` and `windows-latest` on every push and PR targeting `main` or
+`develop`. It validates:
+
+1. **Install** — `npm install --legacy-peer-deps --no-fund` completes without
+   error on both platforms.
+2. **Build** — `npm run build` produces `dist/` correctly (path separators,
+   shell differences, packaging assumptions).
+3. **CJS import** — `dist/index.js` loads and `createSorokitClient` resolves.
+4. **ESM import** — `dist/index.mjs` loads via `--input-type=module`.
+5. **Focused smoke tests** — `src/tests/os-smoke.test.ts` asserts build
+   artefacts exist and public exports resolve, without any live Stellar
+   credentials or network connection.
+
+`fail-fast: false` is set so both OS results are always visible. Steps exit
+non-zero on the first failure — there are no success-shaped fallbacks.
+
+---
+
 ## Design Principles
 
 **Stateless** — no internal state, no singleton, no side effects beyond network calls. Create as many clients as you need.
