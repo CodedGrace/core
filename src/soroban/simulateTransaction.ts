@@ -50,6 +50,10 @@ export interface SimulateTransactionOptions {
   logger?: {
     warn: (message: string, ...args: unknown[]) => void;
   };
+  /**
+   * Optional AbortSignal to cancel the in-flight RPC simulation request (#382).
+   */
+  signal?: AbortSignal | undefined;
 }
 
 function describeSimulationFailure(cause: unknown): string {
@@ -295,6 +299,24 @@ export async function simulateTransaction(
     );
   }
 
+  const getAbortCause = (signal: AbortSignal): unknown => {
+    const reason = (signal as { reason?: unknown }).reason;
+    return reason !== undefined
+      ? reason
+      : Object.assign(new Error("The operation was aborted"), {
+          name: "AbortError",
+        });
+  };
+
+  if (options?.signal?.aborted) {
+    const abortCause = getAbortCause(options.signal);
+    return err(
+      SorokitErrorCode.TX_SIMULATE_FAILED,
+      `Transaction simulation was cancelled: ${toMessage(abortCause)}`,
+      abortCause,
+    );
+  }
+
   const cache = options?.cache;
   const cacheKey = cache
     ? createSimulationCacheKey(transactionXdr, networkPassphrase)
@@ -308,9 +330,21 @@ export async function simulateTransaction(
   }
 
   try {
-    const rpc = createSorobanServer(rpcUrl);
+    const rpc = createSorobanServer(
+      rpcUrl,
+      options?.signal ? { signal: options.signal } : undefined,
+    );
     const tx = TransactionBuilder.fromXDR(transactionXdr, networkPassphrase);
     const simResult = await rpc.simulateTransaction(tx);
+
+    if (options?.signal?.aborted) {
+      const abortCause = getAbortCause(options.signal);
+      return err(
+        SorokitErrorCode.TX_SIMULATE_FAILED,
+        `Transaction simulation was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
 
     if (SorobanRpc.Api.isSimulationError(simResult)) {
       const result: SimulateTransactionResult = { success: false, fee: "0", error: simResult.error };
@@ -349,6 +383,13 @@ export async function simulateTransaction(
       simResult,
     );
   } catch (cause) {
+    if (options?.signal?.aborted) {
+      return err(
+        SorokitErrorCode.TX_SIMULATE_FAILED,
+        `Transaction simulation was cancelled: ${toMessage(cause)}`,
+        cause,
+      );
+    }
     return err(
       SorokitErrorCode.TX_SIMULATE_FAILED,
       describeSimulationFailure(cause),

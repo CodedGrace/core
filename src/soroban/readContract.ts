@@ -11,6 +11,7 @@ import type { SorokitResult } from "../shared/response";
 import { err, ok, SorokitErrorCode } from "../shared/response";
 import type { ResolvedNetworkConfig } from "../shared/types";
 import { deduplicateRequest } from "../shared/utils";
+import { toMessage } from "../shared/errors";
 import { validateContractMethodMetadata } from "./contractMetadata";
 import { createContractReadCacheKey } from "./contractCallIdentity";
 import type { ContractCallResult, ContractReadParams } from "./types";
@@ -87,6 +88,24 @@ export async function readContract(
   );
   if (metadataResult.status === "error") return metadataResult;
 
+  const createAbortCause = (signal: AbortSignal): unknown => {
+    const reason = (signal as { reason?: unknown }).reason;
+    return reason !== undefined
+      ? reason
+      : Object.assign(new Error("The operation was aborted"), {
+          name: "AbortError",
+        });
+  };
+
+  if (params.signal?.aborted) {
+    const abortCause = createAbortCause(params.signal);
+    return err(
+      SorokitErrorCode.CONTRACT_READ_FAILED,
+      `Contract read was cancelled: ${toMessage(abortCause)}`,
+      abortCause,
+    );
+  }
+
   const cache = params.cache;
   const useCache = cache !== undefined && params.bypassCache !== true;
   const ttlMs = params.ttlMs ?? 5 * 60 * 1000; // Default 5 minutes
@@ -112,13 +131,35 @@ export async function readContract(
   }
 
   // Deduplicate concurrent identical reads
-  const performRead = async (): Promise<SorokitResult<ContractCallResult>> => {
+  const performRead = async (
+    effectiveSignal?: AbortSignal,
+  ): Promise<SorokitResult<ContractCallResult>> => {
+    const signal = effectiveSignal ?? params.signal;
+    if (signal?.aborted) {
+      const abortCause = createAbortCause(signal);
+      return err(
+        SorokitErrorCode.CONTRACT_READ_FAILED,
+        `Contract read was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
+
     try {
-      const rpc = createSorobanServer(rpcUrl);
-      const horizonServer = createHorizonServer(horizonUrl);
+      const serverOptions = signal ? { signal } : undefined;
+      const rpc = createSorobanServer(rpcUrl, serverOptions);
+      const horizonServer = createHorizonServer(horizonUrl, serverOptions);
       const contract = new Contract(params.contractId);
 
       const sourceAccount = await horizonServer.loadAccount(params.publicKey);
+
+      if (signal?.aborted) {
+        const abortCause = createAbortCause(signal);
+        return err(
+          SorokitErrorCode.CONTRACT_READ_FAILED,
+          `Contract read was cancelled: ${toMessage(abortCause)}`,
+          abortCause,
+        );
+      }
 
       const operation = contract.call(params.method, ...(params.args ?? []));
 
@@ -131,6 +172,15 @@ export async function readContract(
         .build();
 
       const simResult = await rpc.simulateTransaction(tx);
+
+      if (signal?.aborted) {
+        const abortCause = createAbortCause(signal);
+        return err(
+          SorokitErrorCode.CONTRACT_READ_FAILED,
+          `Contract read was cancelled: ${toMessage(abortCause)}`,
+          abortCause,
+        );
+      }
 
       if (SorobanRpc.Api.isSimulationError(simResult)) {
         return mapSorobanRpcResult<ContractCallResult>(simResult);
@@ -153,13 +203,35 @@ export async function readContract(
 
       return ok(result);
     } catch (cause) {
+      if (
+        signal?.aborted ||
+        (cause instanceof Error && cause.name === "AbortError")
+      ) {
+        return err(
+          SorokitErrorCode.CONTRACT_READ_FAILED,
+          `Contract read was cancelled: ${toMessage(cause)}`,
+          cause,
+        );
+      }
       return mapSorobanRpcResult<ContractCallResult>(cause);
     }
   };
 
   if (useCache && cacheKey) {
-    return deduplicateRequest(cacheKey, performRead);
+    try {
+      return await deduplicateRequest(
+        cacheKey,
+        performRead,
+        params.signal ? { signal: params.signal } : undefined,
+      );
+    } catch (cause) {
+      return err(
+        SorokitErrorCode.CONTRACT_READ_FAILED,
+        `Contract read was cancelled: ${toMessage(cause)}`,
+        cause,
+      );
+    }
   }
 
-  return performRead();
+  return performRead(params.signal);
 }

@@ -93,13 +93,20 @@ function composeSignals(
   a: AbortSignal | null | undefined,
   b: AbortSignal,
 ): AbortSignal {
-  if (!a) return b;
+  if (!a || a === b) return b;
   if (a.aborted) return a;
   if (b.aborted) return b;
   const controller = new AbortController();
-  const forward = (from: AbortSignal) => () => controller.abort((from as { reason?: unknown }).reason);
-  a.addEventListener("abort", forward(a), { once: true });
-  b.addEventListener("abort", forward(b), { once: true });
+  const onA = (): void => {
+    b.removeEventListener("abort", onB);
+    controller.abort((a as { reason?: unknown }).reason);
+  };
+  const onB = (): void => {
+    a.removeEventListener("abort", onA);
+    controller.abort((b as { reason?: unknown }).reason);
+  };
+  a.addEventListener("abort", onA, { once: true });
+  b.addEventListener("abort", onB, { once: true });
   return controller.signal;
 }
 

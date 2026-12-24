@@ -112,6 +112,7 @@ function getMetadataResult(
 async function runWithConcurrency<T>(
   tasks: Array<() => Promise<T>>,
   concurrency: number,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   if (concurrency <= 0) {
     return Promise.all(tasks.map((task) => task()));
@@ -119,6 +120,14 @@ async function runWithConcurrency<T>(
 
   const results: T[] = [];
   for (let i = 0; i < tasks.length; i += concurrency) {
+    if (signal?.aborted) {
+      const reason = (signal as { reason?: unknown }).reason;
+      throw reason !== undefined
+        ? reason
+        : Object.assign(new Error("The operation was aborted"), {
+            name: "AbortError",
+          });
+    }
     const chunk = tasks.slice(i, i + concurrency);
     const chunkResults = await Promise.all(chunk.map((task) => task()));
     results.push(...chunkResults);
@@ -150,6 +159,21 @@ export async function getAccountsBatch(
   options?: GetAccountsBatchOptions | GetAccountsBatchWithMetadataOptions,
 ): Promise<SorokitResult<AccountBatchResult>> {
   try {
+    if (options?.signal?.aborted) {
+      const reason = (options.signal as { reason?: unknown }).reason;
+      const abortCause =
+        reason !== undefined
+          ? reason
+          : Object.assign(new Error("The operation was aborted"), {
+              name: "AbortError",
+            });
+      return err(
+        SorokitErrorCode.ACCOUNT_FETCH_FAILED,
+        `Batch account fetch was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
+
     if (!Array.isArray(publicKeys) || publicKeys.length === 0) {
       return ok([]);
     }
@@ -162,8 +186,23 @@ export async function getAccountsBatch(
     );
 
     const settled = await Promise.allSettled(
-      await runWithConcurrency(tasks, concurrency),
+      await runWithConcurrency(tasks, concurrency, options?.signal),
     );
+
+    if (options?.signal?.aborted) {
+      const reason = (options.signal as { reason?: unknown }).reason;
+      const abortCause =
+        reason !== undefined
+          ? reason
+          : Object.assign(new Error("The operation was aborted"), {
+              name: "AbortError",
+            });
+      return err(
+        SorokitErrorCode.ACCOUNT_FETCH_FAILED,
+        `Batch account fetch was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
 
     const resultMap = new Map<string, SorokitResult<AccountInfo>>();
     uniqueKeys.forEach((key, index) => {
@@ -194,6 +233,13 @@ export async function getAccountsBatch(
     const results: SorokitResult<AccountInfo>[] = publicKeys.map((key) => resultMap.get(key)!);
     return ok(results);
   } catch (cause) {
+    if (options?.signal?.aborted) {
+      return err(
+        SorokitErrorCode.ACCOUNT_FETCH_FAILED,
+        `Batch account fetch was cancelled: ${toMessage(cause)}`,
+        cause,
+      );
+    }
     return err(
       SorokitErrorCode.UNKNOWN,
       `Failed to execute batch accounts fetch: ${toMessage(cause)}`,

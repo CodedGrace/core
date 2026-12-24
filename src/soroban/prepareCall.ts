@@ -81,6 +81,24 @@ export async function prepareContractCall(
     );
   }
 
+  const getAbortCause = (signal: AbortSignal): unknown => {
+    const reason = (signal as { reason?: unknown }).reason;
+    return reason !== undefined
+      ? reason
+      : Object.assign(new Error("The operation was aborted"), {
+          name: "AbortError",
+        });
+  };
+
+  if (params.signal?.aborted) {
+    const abortCause = getAbortCause(params.signal);
+    return err(
+      SorokitErrorCode.CONTRACT_PREPARE_FAILED,
+      `Contract preparation was cancelled: ${toMessage(abortCause)}`,
+      abortCause,
+    );
+  }
+
   const abiValidation = validateContractAbi({
     contractAbi: params.contractAbi,
     method: params.method,
@@ -150,11 +168,21 @@ export async function prepareContractCall(
   }
 
   try {
-    const rpc = createSorobanServer(rpcUrl);
-    const horizonServer = createHorizonServer(horizonUrl);
+    const serverOptions = params.signal ? { signal: params.signal } : undefined;
+    const rpc = createSorobanServer(rpcUrl, serverOptions);
+    const horizonServer = createHorizonServer(horizonUrl, serverOptions);
     const contract = new Contract(params.contractId);
 
     const sourceAccount = await horizonServer.loadAccount(params.publicKey);
+    if (params.signal?.aborted) {
+      const abortCause = getAbortCause(params.signal);
+      return err(
+        SorokitErrorCode.CONTRACT_PREPARE_FAILED,
+        `Contract preparation was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
+
     const optimizedArgs = optimizeContractArgs(params.args ?? []).args;
     const operation = contract.call(params.method, ...optimizedArgs);
 
@@ -167,10 +195,22 @@ export async function prepareContractCall(
       .build();
 
     const simResult = await rpcCircuitBreaker.call(rpcUrl, async () => {
-      return await retryWithBackoff(async () => {
-        return await rpc.simulateTransaction(tx);
-      });
+      return await retryWithBackoff(
+        async () => {
+          return await rpc.simulateTransaction(tx);
+        },
+        params.signal ? { signal: params.signal } : {},
+      );
     });
+
+    if (params.signal?.aborted) {
+      const abortCause = getAbortCause(params.signal);
+      return err(
+        SorokitErrorCode.CONTRACT_PREPARE_FAILED,
+        `Contract preparation was cancelled: ${toMessage(abortCause)}`,
+        abortCause,
+      );
+    }
 
     if (SorobanRpc.Api.isSimulationError(simResult)) {
       return err(
@@ -202,6 +242,13 @@ export async function prepareContractCall(
       fee: assembled.fee,
     });
   } catch (cause) {
+    if (params.signal?.aborted) {
+      return err(
+        SorokitErrorCode.CONTRACT_PREPARE_FAILED,
+        `Contract preparation was cancelled: ${toMessage(cause)}`,
+        cause,
+      );
+    }
     return err(
       SorokitErrorCode.CONTRACT_PREPARE_FAILED,
       describePrepareFailure(cause),

@@ -79,6 +79,9 @@ export type {
   SorokitClient,
   SorokitClientConfig,
   HealthCheckReport,
+  RequestCallOptions,
+  CallOptionsOrTimeout,
+  GetAccountsBatchCallOptions,
 } from "./client/createSorokitClient";
 export {
   checkStellarSdkVersionCompatibility,

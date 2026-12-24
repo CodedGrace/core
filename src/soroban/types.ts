@@ -105,6 +105,8 @@ export interface ContractInvokeParams {
   stateTracker?: ContractStateTracker;
   /** Public key of the invoking account */
   publicKey: string;
+  /** Optional AbortSignal to cancel in-flight RPC/Horizon requests (#382). */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ContractReadParams {
@@ -127,6 +129,8 @@ export interface ContractReadParams {
   stateTracker?: ContractStateTracker;
   /** Optional TTL for cache entries in milliseconds (default: 5 minutes) */
   ttlMs?: number;
+  /** Optional AbortSignal to cancel in-flight RPC/Horizon requests (#382). */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ContractCallResult {
