@@ -1,0 +1,8 @@
+# .trivyignore – Reviewed CVE baseline
+#
+# Add CVE IDs here only after deliberate review and sign-off in a PR.
+# Each entry must include a comment explaining why it is accepted.
+# Format: CVE-YYYY-NNNNN  # reason – reviewer – date
+#
+# Example (do not uncomment without review):
+# CVE-2021-44228  # Log4Shell – not applicable, no Java runtime – reviewed 2024-01-01
