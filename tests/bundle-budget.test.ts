@@ -119,7 +119,7 @@ describe("calcDelta", () => {
     expect(label).toMatch(/-10/);
   });
 
-  it("matches the documented example: 100 → 110 bytes = +10 B, +10%", () => {
+  it("matches the documented example: 100 to 110 bytes = +10 B, +10%", () => {
     const { deltaBytes, deltaPercent, label } = calcDelta(100, 110);
     expect(deltaBytes).toBe(10);
     expect(deltaPercent).toBeCloseTo(10, 5);

@@ -55,7 +55,7 @@ The check script (`scripts/check-bundle-size.mjs`) delegates compression to
 | network | 20 KiB | Endpoint pool + registry, no heavy deps |
 
 Budgets are intentionally set above the current measured sizes to allow normal
-organic growth.  The initial headroom is roughly 20–30 % over the measured
+organic growth.  The initial headroom is roughly 20-30% over the measured
 baseline at the time the budget was introduced.
 
 ---
@@ -92,14 +92,14 @@ workflow run.  You will see a table like:
 
 | Entry point | gzip (KiB) | Budget (KiB) | Status |
 |---|---|---|---|
-| `full SDK` | 98.4 | 150.0 | ✅ |
-| `wallet` | 31.2 | 50.0 | ✅ |
-| `soroban` | 44.7 | 60.0 | ✅ |
-| … | … | … | … |
+| `full SDK` | 98.4 | 150.0 | check |
+| `wallet` | 31.2 | 50.0 | check |
+| `soroban` | 44.7 | 60.0 | check |
+| ... | ... | ... | ... |
 
-A ✅ means the entry is within budget.  A ❌ means it has exceeded its budget
-and the job has failed — the PR cannot be merged until the size is reduced or
-the budget is updated with justification.
+A passing status means the entry is within budget.  A failing status means it
+has exceeded its budget and the job has failed — the PR cannot be merged until
+the size is reduced or the budget is updated with justification.
 
 ---
 
@@ -118,11 +118,11 @@ Delta reporting is **informational only** — it never causes the job to fail.
 
 ### When to be concerned
 
-A size delta of more than **+5 %** on any entry point warrants a comment on
-the PR asking the author to explain the increase.  Deltas under 5 % are
+A size delta of more than **+5%** on any entry point warrants a comment on
+the PR asking the author to explain the increase.  Deltas under 5% are
 considered normal variation from dependency updates or minor feature additions.
 
-A delta of **more than 10 %** on a sub-entry (e.g. `network`, `lazy`) should
+A delta of **more than 10%** on a sub-entry (e.g. `network`, `lazy`) should
 be treated as a likely accidental import of a heavier module and investigated
 before merging.
 
