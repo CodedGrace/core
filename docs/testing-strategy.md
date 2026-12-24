@@ -230,3 +230,49 @@ coverage gate before a reviewer even needs to ask for tests.
    produce spurious failures against a single file).
 5. Before opening a PR, run the full local CI equivalent: `npm run
    typecheck`, `npm run lint`, `npm test`, `npm run build`.
+
+## Documentation CI checks
+
+The `.github/workflows/docs-check.yml` workflow runs on every push and pull
+request and validates the `docs/` directory independently of the package test
+suite.
+
+### What the check does
+
+| Step | Failure mode |
+|---|---|
+| **markdownlint** | Advisory — reports violations but does not fail CI for pre-existing issues. Governed by `.markdownlint.json` at the repo root. |
+| **Internal link check** | Hard failure — exits non-zero and prints the broken file and line number if any relative link target does not exist. |
+| **Code fence language check** | Advisory — warns if a bare ```` ``` ```` fence is found with no language identifier. |
+
+### How to fix a broken link
+
+The failing step prints output like:
+
+```
+BROKEN LINK: docs/recipes/01-multisig-approval.md:42 -> ../wallet-authentication.md
+```
+
+The path is relative to the file's directory. Check that the target file exists
+at the resolved path, then update the link in the source file.
+
+### How to fix markdownlint warnings
+
+Run the linter locally to see the full list:
+
+```bash
+npx markdownlint-cli "docs/**/*.md" --config .markdownlint.json
+```
+
+Each warning includes the rule ID and a description. The `.markdownlint.json`
+config disables rules that are noisy for SDK docs (`MD013` line length,
+`MD033` inline HTML, `MD041` first-line heading, `MD024` duplicate headings).
+Add additional rule overrides to that file if a rule is not applicable to this
+project.
+
+### How to read CI output
+
+Open the failing job in the GitHub Actions UI. The broken-link check step
+prints one `BROKEN LINK:` line per broken reference, including the source file
+path, line number, the link target as written, and the resolved path that was
+not found.

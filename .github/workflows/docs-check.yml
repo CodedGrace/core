@@ -1,0 +1,74 @@
+name: Docs Check
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-lint:
+    name: Documentation Lint and Link Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-fund
+
+      - name: Lint markdown (advisory)
+        # Reports markdownlint violations but does not fail CI for pre-existing issues.
+        # Fix warnings locally: npx markdownlint-cli "docs/**/*.md" --config .markdownlint.json
+        run: npx --yes markdownlint-cli "docs/**/*.md" --config .markdownlint.json || true
+
+      - name: Check internal links
+        # Finds every relative markdown link in docs/ and verifies the target file exists.
+        # Exits 1 and prints the failing file + line number if any link is broken.
+        shell: bash
+        run: |
+          broken=0
+          while IFS= read -r file; do
+            lineno=0
+            while IFS= read -r line; do
+              lineno=$((lineno + 1))
+              # Extract relative link targets: [text](./path) or [text](path/to/file)
+              # Excludes http/https links and anchor-only links (#section).
+              while IFS= read -r target; do
+                # Strip any trailing anchor fragment
+                filepath="${target%%#*}"
+                [ -z "$filepath" ] && continue
+                # Resolve relative to the directory containing the source file
+                dir="$(dirname "$file")"
+                resolved="$dir/$filepath"
+                if [ ! -e "$resolved" ]; then
+                  echo "BROKEN LINK: $file:$lineno -> $target (resolved: $resolved)"
+                  broken=1
+                fi
+              done < <(echo "$line" | grep -oP '\[^]]*\]\(\K[^)]+' | grep -v '^https\?://' | grep -v '^#')
+            done < "$file"
+          done < <(find docs -name "*.md" -type f)
+          if [ "$broken" -eq 1 ]; then
+            echo ""
+            echo "Fix broken links listed above. Relative paths are resolved from the file's directory."
+            exit 1
+          fi
+          echo "All internal links are valid."
+
+      - name: Check for code fences missing language identifiers (advisory)
+        # Reports bare ``` fences but does not fail CI.
+        run: |
+          if grep -rn '^\`\`\`$' docs/; then
+            echo "Warning: found code fences without language identifiers (above). Add a language tag such as \`\`\`ts or \`\`\`bash."
+          else
+            echo "All code fences have language identifiers."
+          fi
