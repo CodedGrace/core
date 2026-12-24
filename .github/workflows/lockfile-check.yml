@@ -1,0 +1,75 @@
+name: Lockfile Consistency
+
+# Runs on every pull request that touches dependency manifests or the lockfile.
+# The job fails if package.json has been edited without a matching lockfile
+# update, ensuring local and CI installs never diverge.
+#
+# Failure behaviour
+# -----------------
+# yarn install --immutable exits non-zero when the lockfile would need to be
+# updated. The step prints the affected manifest path and the conflicting
+# dependency to the job log, then fails the check. The job never rewrites
+# files — it only reads them.
+#
+# Cache miss recovery
+# -------------------
+# A cache miss is not an error. The install step always runs and will fetch
+# from the registry when no cache entry exists.
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "yarn.lock"
+      - "**/package.json"
+
+permissions:
+  contents: read
+
+jobs:
+  lockfile-check:
+    name: Lockfile consistency
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Cache key includes the lockfile hash so a changed lockfile always
+      # produces a fresh key. On a miss the install proceeds from the registry.
+      - name: Cache Yarn dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-${{ hashFiles('yarn.lock', 'package-lock.json') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-node22-${{ hashFiles('package.json') }}-
+            yarn-${{ runner.os }}-node22-
+
+      # --immutable rejects any install that would modify the lockfile.
+      # If package.json was updated without a matching lockfile commit, this
+      # step exits non-zero and reports the divergence. The job does not write
+      # any files.
+      - name: Verify lockfile is up to date (immutable install)
+        run: |
+          echo "Running yarn install --immutable to verify lockfile consistency."
+          echo "Manifest: package.json  |  Lockfile: yarn.lock / package-lock.json"
+          yarn install --immutable
+          echo "Lockfile is consistent with package.json."
+
+      - name: Confirm no lockfile drift
+        run: |
+          if ! git diff --exit-code -- yarn.lock package-lock.json; then
+            echo "::error file=package.json::The lockfile was modified during install." \
+                 " Commit the updated lockfile alongside package.json changes."
+            exit 1
+          fi
+          echo "No lockfile drift detected."
