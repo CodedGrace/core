@@ -289,6 +289,71 @@ describe("submitBatch — parallel mode", () => {
     expect(result.data.transactions[0].status).toBe("success");
     expect(result.data.transactions[1].status).toBe("failed");
   });
+
+  it("bounds parallel submissions and preserves partial completion", async () => {
+    let active = 0;
+    let maximumActive = 0;
+    let callIndex = 0;
+    mockSubmitTransaction.mockImplementation(async () => {
+      active++;
+      maximumActive = Math.max(maximumActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active--;
+      callIndex++;
+      return callIndex === 3
+        ? err(SorokitErrorCode.TX_SUBMIT_FAILED, "terminal")
+        : ok(makeSuccessResult(`hash_${callIndex}`));
+    });
+
+    const result = await submitBatch([XDR_1, XDR_2, XDR_3], {
+      ...TEST_CONFIG,
+      mode: "parallel",
+      concurrency: 2,
+    });
+
+    expect(result.status).toBe("ok");
+    expect(maximumActive).toBe(2);
+    expect(mockSubmitTransaction.mock.calls.map((call) => call[2])).toEqual([
+      XDR_1,
+      XDR_2,
+      XDR_3,
+    ]);
+    if (result.status !== "ok") return;
+    expect(result.data.summary).toBe("partial_success");
+    expect(result.data.transactions[2].status).toBe("failed");
+  });
+
+  it("retries retryable failures and stops on terminal failures", async () => {
+    mockSubmitTransaction
+      .mockResolvedValueOnce(
+        err(
+          SorokitErrorCode.NETWORK_ERROR,
+          "temporary",
+          undefined,
+          undefined,
+          {
+            recovery: { retryable: true, action: "Retry" },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(ok(makeSuccessResult("hash_1")))
+      .mockResolvedValueOnce(
+        err(SorokitErrorCode.TX_SUBMIT_FAILED, "terminal"),
+      );
+
+    const result = await submitBatch([XDR_1, XDR_2], {
+      ...TEST_CONFIG,
+      mode: "parallel",
+      concurrency: 1,
+      maxAttempts: 3,
+    });
+
+    expect(result.status).toBe("ok");
+    expect(mockSubmitTransaction).toHaveBeenCalledTimes(3);
+    if (result.status !== "ok") return;
+    expect(result.data.transactions[0].status).toBe("success");
+    expect(result.data.transactions[1].status).toBe("failed");
+  });
 });
 
 describe("submitBatch — timing metadata (#839)", () => {

@@ -70,6 +70,12 @@ export interface BatchSubmissionOptions extends Partial<BatchConfig> {
   rollbackOnFailure?: boolean;
   continueOnError?: boolean;
   timeout?: number;
+  /** Maximum submissions in flight when mode is "parallel". Default: all. */
+  concurrency?: number;
+  /** Maximum submission attempts per transaction. Default: 1. */
+  maxAttempts?: number;
+  /** Initial retry delay in milliseconds; doubles after each retry. */
+  retryDelayMs?: number;
 }
 
 /**
@@ -165,6 +171,72 @@ async function submitEntry(
   return submitTransaction(horizonUrl, networkPassphrase, entry.xdr, cache);
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function submitEntryWithRetry(
+  entry: BatchTransactionStatus,
+  horizonUrl: string,
+  networkPassphrase: string,
+  cache: SorokitCache | undefined,
+  maxAttempts: number,
+  retryDelayMs: number,
+): Promise<SorokitResult<TransactionResult>> {
+  let result: SorokitResult<TransactionResult>;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    result = await submitEntry(
+      entry,
+      horizonUrl,
+      networkPassphrase,
+      cache,
+    );
+    if (
+      result.status === "ok" ||
+      result.error.recovery?.retryable !== true ||
+      attempt === maxAttempts
+    ) {
+      return result;
+    }
+    await wait(retryDelayMs * 2 ** (attempt - 1));
+  }
+  return result!;
+}
+
+async function runWithConcurrency<T>(
+  entries: BatchTransactionStatus[],
+  concurrency: number,
+  worker: (
+    entry: BatchTransactionStatus,
+  ) => Promise<SorokitResult<T>>,
+): Promise<Array<PromiseSettledResult<SorokitResult<T>>>> {
+  const results = new Array<PromiseSettledResult<SorokitResult<T>>>(
+    entries.length,
+  );
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < entries.length) {
+      const index = nextIndex++;
+      const entry = entries[index]!;
+      try {
+        results[index] = {
+          status: "fulfilled",
+          value: await worker(entry),
+        };
+      } catch (reason) {
+        results[index] = { status: "rejected", reason };
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, entries.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, () => runWorker()),
+  );
+  return results;
+}
+
 function buildSummary(entries: BatchTransactionStatus[]): BatchSubmissionResult {
   const succeeded = entries.filter((e) => e.status === "success").length;
   const failed = entries.filter((e) => e.status === "failed").length;
@@ -229,6 +301,34 @@ export async function submitBatch(
     return err(SorokitErrorCode.TX_SUBMIT_FAILED, "Horizon URL and network passphrase must be non-empty strings.");
   }
 
+  if (
+    config.concurrency !== undefined &&
+    (!Number.isInteger(config.concurrency) || config.concurrency <= 0)
+  ) {
+    return err(
+      SorokitErrorCode.TX_SUBMIT_FAILED,
+      "config.concurrency must be a positive integer",
+    );
+  }
+  if (
+    config.maxAttempts !== undefined &&
+    (!Number.isInteger(config.maxAttempts) || config.maxAttempts <= 0)
+  ) {
+    return err(
+      SorokitErrorCode.TX_SUBMIT_FAILED,
+      "config.maxAttempts must be a positive integer",
+    );
+  }
+  if (
+    config.retryDelayMs !== undefined &&
+    (!Number.isFinite(config.retryDelayMs) || config.retryDelayMs < 0)
+  ) {
+    return err(
+      SorokitErrorCode.TX_SUBMIT_FAILED,
+      "config.retryDelayMs must be a non-negative number",
+    );
+  }
+
   for (let i = 0; i < transactions.length; i++) {
     if (typeof transactions[i] !== "string" || transactions[i]!.length === 0) {
       return err(SorokitErrorCode.INVALID_TRANSACTION, `Transaction at index ${i} must be a non-empty XDR string`);
@@ -244,11 +344,21 @@ export async function submitBatch(
   const networkPassphrase = config.networkPassphrase ?? "";
 
   if (hasHorizonUrl && config.mode === "parallel") {
-    // Submit all concurrently and collect results
-    const results = await Promise.allSettled(
-      entries.map((entry) =>
-        submitEntry(entry, horizonUrl, networkPassphrase, config.cache),
-      ),
+    const concurrency = config.concurrency ?? entries.length;
+    const maxAttempts = config.maxAttempts ?? 1;
+    const retryDelayMs = config.retryDelayMs ?? 0;
+    const results = await runWithConcurrency(
+      entries,
+      concurrency,
+      (entry) =>
+        submitEntryWithRetry(
+          entry,
+          horizonUrl,
+          networkPassphrase,
+          config.cache,
+          maxAttempts,
+          retryDelayMs,
+        ),
     );
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i] as BatchTransactionStatus;
@@ -267,7 +377,14 @@ export async function submitBatch(
   } else if (hasHorizonUrl) {
     // Sequential (default): submit one at a time in order
     for (const entry of entries) {
-      const result = await submitEntry(entry, horizonUrl, networkPassphrase, config.cache);
+      const result = await submitEntryWithRetry(
+        entry,
+        horizonUrl,
+        networkPassphrase,
+        config.cache,
+        config.maxAttempts ?? 1,
+        config.retryDelayMs ?? 0,
+      );
       applyResult(entry, result);
     }
   }

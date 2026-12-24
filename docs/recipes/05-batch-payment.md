@@ -15,6 +15,25 @@ Build each transaction individually with `buildPaymentTransaction`, then submit 
 
 For a simpler single-operation batch (many operations in one transaction), use `compose()` — but Stellar limits a single transaction to 100 operations, so `batchSubmitter` is needed for larger batches.
 
+For server-side submission, bound in-flight work and retry only errors marked
+retryable:
+
+```ts
+import { submitBatch } from "sorokit-core/transaction";
+
+const batch = await submitBatch(signedXdrs, {
+  horizonUrl,
+  networkPassphrase,
+  mode: "parallel",
+  concurrency: 5,
+  maxAttempts: 3,
+  retryDelayMs: 250,
+});
+
+// Results retain input order. Individual terminal failures are reported
+// without aborting the remaining transactions.
+```
+
 ## Code
 
 ```ts
