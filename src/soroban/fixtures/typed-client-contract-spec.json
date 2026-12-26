@@ -1,0 +1,22 @@
+{
+  "contractId": "CABC...",
+  "functions": [
+    {
+      "name": "transfer",
+      "params": ["address", "u128"],
+      "paramNames": ["to", "amount"],
+      "returns": "bool"
+    },
+    {
+      "name": "read_balance",
+      "params": ["address"],
+      "paramNames": ["account"],
+      "returns": "u128"
+    },
+    {
+      "name": "reset",
+      "params": [],
+      "returns": "void"
+    }
+  ]
+}

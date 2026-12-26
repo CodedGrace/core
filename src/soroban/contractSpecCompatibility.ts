@@ -29,6 +29,8 @@ export interface ContractSpecFunction {
   name: string;
   /** Stringified parameter types in declaration order, e.g. `["address", "u128"]`. */
   params: string[];
+  /** Optional parameter names for generated call interfaces. */
+  paramNames?: string[];
   /** Stringified return type, or `"void"` for functions that return nothing. */
   returns: string;
 }

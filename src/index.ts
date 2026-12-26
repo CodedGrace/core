@@ -1135,6 +1135,15 @@ export type {
   SimulationResourceField,
   SimulationFeeField,
 } from "./soroban/simulationDiagnostics";
+export {
+  contractSpecTypeToTypeScript,
+  generateTypedSorobanClient,
+} from "./soroban/contractClientGeneration";
+export type {
+  GeneratedSorobanParameter,
+  GeneratedSorobanMethod,
+  GeneratedSorobanClient,
+} from "./soroban/contractClientGeneration";
 export { getNftMetadata, clearNftMetadataCache } from "./soroban/nftMetadata";
 export type { NftMetadata, NftMetadataOptions } from "./soroban/nftMetadata";
 export {

@@ -662,3 +662,13 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+export {
+  contractSpecTypeToTypeScript,
+  generateTypedSorobanClient,
+} from "./contractClientGeneration";
+export type {
+  GeneratedSorobanParameter,
+  GeneratedSorobanMethod,
+  GeneratedSorobanClient,
+} from "./contractClientGeneration";

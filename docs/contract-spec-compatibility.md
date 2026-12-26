@@ -116,3 +116,28 @@ import type {
   SpecCompatibilityStatus,
 } from "sorokit-core/soroban";
 ```
+
+## Generating typed client interfaces
+
+To derive TypeScript input and result interfaces from the same normalized spec:
+
+```ts
+import { generateTypedSorobanClient } from "sorokit-core";
+
+const generated = generateTypedSorobanClient(contractSpec);
+if (generated.status === "error") {
+  console.error(generated.error.message);
+} else {
+  console.log(generated.data.source);
+  console.log(generated.data.methods);
+}
+```
+
+Generation derives parameter/result declarations without performing XDR
+conversion or network calls. Use the returned `specType` and `typescriptType`
+metadata to coordinate your existing encoder/decoder.
+
+Supported primitives include address, bool, integer families, string, symbol,
+bytes, void, nested vec/option/map, and tuple syntax. Unsupported spec types
+return a `SorokitResult` error naming the method and type; they are not silently
+mapped to `unknown`. Generated types do not approve or authorize contract calls.
