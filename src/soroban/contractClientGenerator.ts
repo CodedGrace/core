@@ -120,6 +120,43 @@ export function mapSpecTypeTsType(specType: string): { tsType: string; supported
   if (tsType !== undefined) {
     return { tsType, supported: true };
   }
+
+  const vecMatch = /^vec<(.+)>$/.exec(normalized);
+  if (vecMatch) {
+    const element = mapSpecTypeTsType(vecMatch[1]!);
+    return element.supported
+      ? { tsType: `${element.tsType}[]`, supported: true }
+      : { tsType: "unknown[]", supported: false };
+  }
+
+  const optionMatch = /^option<(.+)>$/.exec(normalized);
+  if (optionMatch) {
+    const value = mapSpecTypeTsType(optionMatch[1]!);
+    return value.supported
+      ? { tsType: `${value.tsType} | undefined`, supported: true }
+      : { tsType: "unknown | undefined", supported: false };
+  }
+
+  const mapMatch = /^map<([^,]+),(.+)>$/.exec(normalized);
+  if (mapMatch) {
+    const key = mapSpecTypeTsType(mapMatch[1]!.trim());
+    const value = mapSpecTypeTsType(mapMatch[2]!.trim());
+    if (key.supported && value.supported) {
+      return { tsType: `Map<${key.tsType}, ${value.tsType}>`, supported: true };
+    }
+  }
+
+  const tupleMatch = /^\((.*)\)$/.exec(normalized);
+  if (tupleMatch) {
+    const parts = tupleMatch[1]!.split(",").map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 0) {
+      const mapped = parts.map((part) => mapSpecTypeTsType(part));
+      if (mapped.every((part) => part.supported)) {
+        return { tsType: `[${mapped.map((part) => part.tsType).join(", ")}]`, supported: true };
+      }
+    }
+  }
+
   return { tsType: "unknown", supported: false };
 }
 

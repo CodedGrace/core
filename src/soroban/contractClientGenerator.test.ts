@@ -64,6 +64,22 @@ describe("mapSpecTypeTsType", () => {
     expect(mapSpecTypeTsType("map")).toEqual({ tsType: "Map<unknown, unknown>", supported: true });
     expect(mapSpecTypeTsType("vec")).toEqual({ tsType: "unknown[]", supported: true });
   });
+
+  it("maps parameterized vec, option, map, and tuple types", () => {
+    expect(mapSpecTypeTsType("vec<u32>")).toEqual({ tsType: "bigint[]", supported: true });
+    expect(mapSpecTypeTsType("option<address>")).toEqual({
+      tsType: "string | undefined",
+      supported: true,
+    });
+    expect(mapSpecTypeTsType("map<string,u128>")).toEqual({
+      tsType: "Map<string, bigint>",
+      supported: true,
+    });
+    expect(mapSpecTypeTsType("(u32,string)")).toEqual({
+      tsType: "[bigint, string]",
+      supported: true,
+    });
+  });
 });
 
 // ─── generateClientInterface ──────────────────────────────────────────────────
