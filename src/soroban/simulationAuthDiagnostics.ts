@@ -77,14 +77,14 @@ function extractRawMessage(error: unknown): string {
 
 function classifyKind(rawMessage: string): SimulationFailureKind {
   if (rawMessage.length === 0) return "unknown";
+  if (/network|connection|timeout|fetch|econnrefused/i.test(rawMessage)) {
+    return "network_error";
+  }
   if (/invalid.*credential|expired.*credential|bad.*credential|mismatch/i.test(rawMessage)) {
     return "auth_mismatched";
   }
   if (/auth|unauthorized|missing.*credential|require.*sign/i.test(rawMessage)) {
     return "auth_missing";
-  }
-  if (/network|connection|timeout|fetch|econnrefused/i.test(rawMessage)) {
-    return "network_error";
   }
   return "contract_error";
 }

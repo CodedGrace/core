@@ -58,6 +58,11 @@ describe("classifySimulationFailure", () => {
     }
   });
 
+  it("prioritizes network failures even when the text mentions auth", () => {
+    const diag = classifySimulationFailure("network timeout while waiting for auth credentials");
+    expect(diag.kind).toBe("network_error" satisfies SimulationFailureKind);
+  });
+
   it("classifies unknown for empty error", () => {
     const diag = classifySimulationFailure("");
     expect(diag.kind).toBe("unknown" satisfies SimulationFailureKind);
