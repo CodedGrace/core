@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   inspectAuthEntry,
   diagnoseAuthorizationFailure,
+  buildAuthorizationInvocationTree,
 } from "./authEntryInspector";
 
 describe("inspectAuthEntry", () => {
@@ -266,5 +267,53 @@ describe("diagnoseAuthorizationFailure", () => {
     const envelope = { status: "error", error: { message: "auth check failed" } };
     const diag = diagnoseAuthorizationFailure(envelope);
     expect(diag.message).toMatch(/authorization/i);
+  });
+});
+
+describe("buildAuthorizationInvocationTree", () => {
+  it("preserves parent and child relationships with explicit paths", () => {
+    const entry = {
+      credentials: { type: () => ({ name: "scCredentialsSoroban" }) },
+      rootInvocation: {
+        contractAddress: { contractId: () => Buffer.from("aabb", "hex") },
+        functionName: "outer",
+        args: () => [1],
+        subInvocations: () => [{
+          contractAddress: { contractId: () => Buffer.from("ccdd", "hex") },
+          functionName: "inner",
+          args: () => [2],
+          subInvocations: () => [],
+        }],
+      },
+    };
+
+    const tree = buildAuthorizationInvocationTree(entry);
+    expect(tree.root?.functionName).toBe("outer");
+    expect(tree.nodes).toHaveLength(2);
+    expect(tree.nodes[1]?.parentId).toBe(tree.nodes[0]?.id);
+    expect(tree.nodes[1]?.depth).toBe(1);
+    expect(tree.nodes[1]?.path).toBe("root.0");
+    expect(tree.raw).toBe(entry);
+  });
+
+  it("reports missing root invocation data explicitly", () => {
+    const tree = buildAuthorizationInvocationTree({});
+    expect(tree.root).toBeNull();
+    expect(tree.nodes).toEqual([]);
+    expect(tree.missingAuthorizationData).toContain("rootInvocation");
+  });
+
+  it("reports mismatched or incomplete invocation identity", () => {
+    const tree = buildAuthorizationInvocationTree({
+      credentials: { type: () => ({ name: "scCredentialsSoroban" }) },
+      rootInvocation: {
+        contractAddress: null,
+        functionName: "",
+        args: () => [],
+        subInvocations: () => [],
+      },
+    });
+    expect(tree.root?.credentialStatus).toBe("mismatched");
+    expect(tree.mismatchedAuthorizationData.length).toBeGreaterThan(0);
   });
 });

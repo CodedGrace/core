@@ -1135,6 +1135,18 @@ export type {
   SimulationResourceField,
   SimulationFeeField,
 } from "./soroban/simulationDiagnostics";
+export {
+  inspectAuthEntry,
+  diagnoseAuthorizationFailure,
+  buildAuthorizationInvocationTree,
+} from "./soroban/authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+  AuthorizationInvocationNode,
+  AuthorizationInvocationTree,
+} from "./soroban/authEntryInspector";
 export { getNftMetadata, clearNftMetadataCache } from "./soroban/nftMetadata";
 export type { NftMetadata, NftMetadataOptions } from "./soroban/nftMetadata";
 export {

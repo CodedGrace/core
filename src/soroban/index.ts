@@ -662,3 +662,16 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+export {
+  inspectAuthEntry,
+  diagnoseAuthorizationFailure,
+  buildAuthorizationInvocationTree,
+} from "./authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+  AuthorizationInvocationNode,
+  AuthorizationInvocationTree,
+} from "./authEntryInspector";

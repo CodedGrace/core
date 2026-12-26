@@ -240,6 +240,146 @@ export function inspectAuthEntry(entry: unknown): AuthEntryInspection {
     return { credentials, missingCredentials, nestedInvocations, raw: entry };
   }
 
+  /**
+   * Build a parent-linked invocation tree from a Soroban authorization entry.
+   *
+   * This is a diagnostic only: it does not verify signatures, manufacture
+   * credentials, or determine that an invocation is authorized.
+   */
+  export function buildAuthorizationInvocationTree(
+    entry: unknown,
+  ): AuthorizationInvocationTree {
+    const nodes: AuthorizationInvocationNode[] = [];
+    const missingAuthorizationData: string[] = [];
+    const mismatchedAuthorizationData: string[] = [];
+
+    if (!entry || typeof entry !== "object") {
+      return {
+        root: null,
+        nodes,
+        missingAuthorizationData: ["authorization entry is missing"],
+        mismatchedAuthorizationData: [],
+        raw: entry,
+      };
+    }
+
+    const e = entry as Record<string, unknown>;
+    let credentialMeta: { credentialType: string; nonce: bigint | null; expirationLedger: number | null };
+    try {
+      credentialMeta = extractCredentialMeta(e);
+    } catch {
+      credentialMeta = { credentialType: "unknown", nonce: null, expirationLedger: null };
+    }
+
+    const rootInvocation = typeof e["rootInvocation"] === "function"
+      ? (e["rootInvocation"] as () => unknown)()
+      : e["rootInvocation"];
+
+    if (!rootInvocation || typeof rootInvocation !== "object") {
+      return {
+        root: null,
+        nodes,
+        missingAuthorizationData: ["rootInvocation"],
+        mismatchedAuthorizationData: [],
+        raw: entry,
+      };
+    }
+
+    const visit = (
+      invocation: unknown,
+      depth: number,
+      parentId: string | null,
+      path: string,
+    ): AuthorizationInvocationNode | null => {
+      if (!invocation || typeof invocation !== "object") {
+        missingAuthorizationData.push(`${path || "root"}.invocation`);
+        return null;
+      }
+      const inv = invocation as Record<string, unknown>;
+      let contractId = "";
+      let functionName = "";
+      let args: unknown[] = [];
+
+      try {
+        contractId = safeContractId(
+          typeof inv["contractAddress"] === "function"
+            ? (inv["contractAddress"] as () => unknown)()
+            : inv["contractAddress"],
+        );
+        const rawFn = typeof inv["functionName"] === "function"
+          ? (inv["functionName"] as () => unknown)()
+          : inv["functionName"];
+        functionName = safeString(rawFn);
+        args = safeArgs(inv["args"]);
+      } catch {
+        missingAuthorizationData.push(`${path || "root"}.invocationData`);
+      }
+
+      const id = `${depth}:${path || "root"}`;
+      const credential: AuthEntryCredential | null =
+        depth === 0
+          ? {
+              contractId,
+              functionName,
+              args,
+              nonce: credentialMeta.nonce,
+              expirationLedger: credentialMeta.expirationLedger,
+              credentialType: credentialMeta.credentialType,
+            }
+          : null;
+
+      let credentialStatus: AuthorizationInvocationNode["credentialStatus"] = "present";
+      if (!functionName || !contractId) {
+        credentialStatus = "mismatched";
+        mismatchedAuthorizationData.push(`${path || "root"}: invocation identity is incomplete`);
+      }
+      if (
+        credentialMeta.credentialType === "unknown" ||
+        credentialMeta.credentialType === ""
+      ) {
+        credentialStatus = "missing";
+        missingAuthorizationData.push(`${path || "root"}: credential type`);
+      }
+
+      const node: AuthorizationInvocationNode = {
+        id,
+        parentId,
+        depth,
+        path: path || "root",
+        contractId,
+        functionName,
+        args,
+        credential,
+        credentialStatus,
+      };
+      nodes.push(node);
+
+      let subInvocations: unknown[] = [];
+      try {
+        const raw = typeof inv["subInvocations"] === "function"
+          ? (inv["subInvocations"] as () => unknown)()
+          : inv["subInvocations"];
+        if (Array.isArray(raw)) subInvocations = raw;
+      } catch {
+        missingAuthorizationData.push(`${path || "root"}.subInvocations`);
+      }
+
+      subInvocations.forEach((sub, index) => {
+        visit(sub, depth + 1, id, `${path || "root"}.${index}`);
+      });
+      return node;
+    };
+
+    const root = visit(rootInvocation, 0, null, "root");
+    return {
+      root,
+      nodes,
+      missingAuthorizationData: [...new Set(missingAuthorizationData)],
+      mismatchedAuthorizationData: [...new Set(mismatchedAuthorizationData)],
+      raw: entry,
+    };
+  }
+
   try {
     const e = entry as Record<string, unknown>;
     const credentialMeta = extractCredentialMeta(e);
@@ -276,6 +416,30 @@ export interface AuthorizationDiagnostic {
   missingCredentials: string[];
   /** Actionable suggestion for the developer. */
   hint: string;
+}
+
+/** A single node in a structured authorization invocation tree. */
+export interface AuthorizationInvocationNode {
+  id: string;
+  parentId: string | null;
+  depth: number;
+  path: string;
+  contractId: string;
+  functionName: string;
+  args: unknown[];
+  /** Present only when credential metadata can be read for this authorization entry. */
+  credential: AuthEntryCredential | null;
+  credentialStatus: "present" | "missing" | "mismatched";
+}
+
+/** Structured relationship and verification diagnostic for one auth entry. */
+export interface AuthorizationInvocationTree {
+  root: AuthorizationInvocationNode | null;
+  nodes: AuthorizationInvocationNode[];
+  missingAuthorizationData: string[];
+  mismatchedAuthorizationData: string[];
+  /** The original entry is preserved; this diagnostic does not authorize anything. */
+  raw: unknown;
 }
 
 /**
