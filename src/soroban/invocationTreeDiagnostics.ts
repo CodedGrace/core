@@ -21,10 +21,18 @@ export type InvocationAuthStatus = "signed" | "missing" | "mismatched" | "source
 
 /** A single node in the invocation authorization tree. */
 export interface InvocationTreeNode {
+  /** Stable relationship path from the root invocation. */
+  id: string;
+  /** Parent invocation id, or null for the root. */
+  parentId: string | null;
+  /** Diagnostic path, for example "root.0". */
+  path: string;
   /** Contract address (hex or C-strkey). */
   contractId: string;
   /** Function name being invoked. */
   functionName: string;
+  /** Public argument values surfaced by the auth entry, if available. */
+  args: unknown[];
   /** Depth from the root invocation (0 = root). */
   depth: number;
   /** Whether this is the root or a nested invocation. */
@@ -84,10 +92,17 @@ function credentialToNode(
   relationship: InvocationNodeRelationship,
   depth: number,
   missingCredentials: string[],
+  id: string,
+  parentId: string | null,
+  path: string,
 ): InvocationTreeNode {
   return {
+    id,
+    parentId,
+    path,
     contractId: credential.contractId,
     functionName: credential.functionName,
+    args: credential.args,
     depth,
     relationship,
     authStatus: determineAuthStatus(credential, missingCredentials),
@@ -130,20 +145,41 @@ export function buildInvocationTreeDiagnostic(
 
     const nodes: InvocationTreeNode[] = [];
 
-    for (const entry of authEntries) {
+    for (let entryIndex = 0; entryIndex < authEntries.length; entryIndex += 1) {
+      const entry = authEntries[entryIndex];
       try {
         const inspection = inspectAuthEntry(entry);
         const { credentials, nestedInvocations, missingCredentials } = inspection;
 
         for (const credential of credentials) {
+          const id = `${entryIndex}:root`;
           nodes.push(
-            credentialToNode(credential, "root", 0, missingCredentials),
+            credentialToNode(
+              credential,
+              "root",
+              0,
+              missingCredentials,
+              id,
+              null,
+              "root",
+            ),
           );
         }
 
-        for (const nested of nestedInvocations) {
+        for (let nestedIndex = 0; nestedIndex < nestedInvocations.length; nestedIndex += 1) {
+          const nested = nestedInvocations[nestedIndex]!;
+          const rootId = `${entryIndex}:root`;
+          const path = `root.${nestedIndex}`;
           nodes.push(
-            credentialToNode(nested, "nested", 1, missingCredentials),
+            credentialToNode(
+              nested,
+              "nested",
+              1,
+              missingCredentials,
+              `${entryIndex}:${path}`,
+              rootId,
+              path,
+            ),
           );
         }
 
@@ -154,8 +190,12 @@ export function buildInvocationTreeDiagnostic(
             // from this entry (avoids double-counting)
             if (credentials.length === 0) {
               nodes.push({
+                id: `${entryIndex}:${missing}`,
+                parentId: null,
+                path: "root",
                 contractId: "",
                 functionName: missing === "rootInvocation" ? "" : "",
+                args: [],
                 depth: 0,
                 relationship: "root",
                 authStatus: "missing",

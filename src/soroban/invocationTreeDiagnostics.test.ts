@@ -120,6 +120,19 @@ describe("buildInvocationTreeDiagnostic", () => {
     expect(nested[0]!.functionName).toBe("inner");
   });
 
+  it("preserves parent ids and public arguments on invocation nodes", () => {
+    const sub = makeSubInvocation("bbbbcccc", "inner");
+    const entry = makeAuthEntry("aabbccdd", "outer", "scCredentialsSoroban", [sub]);
+    const result = buildInvocationTreeDiagnostic([entry]);
+    expect(result.status).toBe("ok");
+    const root = result.data!.nodes.find((node) => node.relationship === "root");
+    const nested = result.data!.nodes.find((node) => node.relationship === "nested");
+    expect(root?.path).toBe("root");
+    expect(root?.parentId).toBeNull();
+    expect(nested?.parentId).toBe(root?.id);
+    expect(nested?.path).toBe("root.0");
+  });
+
   it("flags missing credentials in missingAuth", () => {
     const broken = makeBrokenEntry();
     const result = buildInvocationTreeDiagnostic([broken]);
