@@ -167,6 +167,18 @@ export function projectTtlExpiry(
 
   const nowMs = options?.nowMs ?? Date.now();
   const staleAfterLedgers = options?.staleAfterLedgers ?? 50;
+  if (!Number.isFinite(staleAfterLedgers) || staleAfterLedgers < 0) {
+    return err(
+      SorokitErrorCode.INVALID_CONFIG,
+      `Invalid staleAfterLedgers: ${staleAfterLedgers}. Must be a non-negative finite number.`,
+    );
+  }
+  if (!Number.isFinite(nowMs)) {
+    return err(
+      SorokitErrorCode.INVALID_CONFIG,
+      `Invalid nowMs: ${nowMs}. Must be a finite number.`,
+    );
+  }
 
   const remainingLedgers = Math.max(0, input.liveUntilLedgerSeq - input.latestLedger);
   const isExpired = input.liveUntilLedgerSeq <= input.latestLedger;

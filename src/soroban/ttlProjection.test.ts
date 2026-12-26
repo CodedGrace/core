@@ -63,6 +63,20 @@ describe("projectTtlExpiry", () => {
     expect(result.data.warning).toBeUndefined();
   });
 
+  it("returns an error for invalid stale ledger thresholds", () => {
+    const negative = projectTtlExpiry(
+      { liveUntilLedgerSeq: 50_100, latestLedger: 50_000 },
+      { nowMs: 1_700_000_000_000, staleAfterLedgers: -1 },
+    );
+    expect(negative.status).toBe("error");
+
+    const nonFinite = projectTtlExpiry(
+      { liveUntilLedgerSeq: 50_100, latestLedger: 50_000 },
+      { nowMs: Number.NaN },
+    );
+    expect(nonFinite.status).toBe("error");
+  });
+
   it("returns error for missing TTL (undefined liveUntilLedgerSeq)", () => {
     const result = projectTtlExpiry(
       // Cast to bypass TS type check — simulates runtime data with missing field
