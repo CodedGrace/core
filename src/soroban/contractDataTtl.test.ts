@@ -4,6 +4,7 @@ import {
   buildContractDataTtlResult,
   readContractDataWithTtl,
   shouldRenewContractData,
+  projectContractDataTtl,
 } from "./contractDataTtl";
 
 const CURRENT_LEDGER = 50_000;
@@ -149,5 +150,68 @@ describe("shouldRenewContractData", () => {
   it("uses default threshold of 100", () => {
     expect(shouldRenewContractData(99)).toBe(true);
     expect(shouldRenewContractData(101)).toBe(false);
+  });
+});
+
+describe("projectContractDataTtl", () => {
+  it("projects the exact ledger boundary and exposes ledger inputs", () => {
+    const result = projectContractDataTtl(50_000, 50_100, {
+      targetLedger: 50_100,
+    });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.ttlState).toBe("expired");
+      expect(result.data.remainingLedgers).toBe(0);
+      expect(result.data.ledgerInputs).toEqual({
+        latestLedger: 50_000,
+        liveUntilLedgerSeq: 50_100,
+        targetLedger: 50_100,
+        staleLedger: false,
+      });
+    }
+  });
+
+  it("reports a stale target ledger without silently changing it", () => {
+    const result = projectContractDataTtl(50_000, 50_500, {
+      targetLedger: 49_999,
+    });
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.ledgerInputs.targetLedger).toBe(49_999);
+      expect(result.data.ledgerInputs.staleLedger).toBe(true);
+      expect(result.data.uncertainty).toContain(
+        "Target ledger is older than the latest observed ledger.",
+      );
+    }
+  });
+
+  it("handles missing TTL values explicitly", () => {
+    const result = projectContractDataTtl(50_000, undefined);
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.data.ttlState).toBe("missing");
+      expect(result.data.remainingLedgers).toBeUndefined();
+      expect(result.data.uncertainty).toContain(
+        "TTL value is missing; expiration cannot be projected.",
+      );
+    }
+  });
+
+  it("requires explicit assumptions for wall-clock estimates", () => {
+    const incomplete = projectContractDataTtl(50_000, 50_100, {
+      ledgersPerSecond: 1,
+    });
+    expect(incomplete.status).toBe("error");
+
+    const estimate = projectContractDataTtl(50_000, 50_100, {
+      latestLedgerCloseTimeMs: 1_000_000,
+      ledgersPerSecond: 2,
+    });
+    expect(estimate.status).toBe("ok");
+    if (estimate.status === "ok") {
+      expect(estimate.data.wallClockBasis).toBe("ledger-rate-estimate");
+      expect(estimate.data.estimatedExpirationAtMs).toBe(1_050_000);
+      expect(estimate.data.uncertainty.join(" ")).toMatch(/caller-provided/i);
+    }
   });
 });

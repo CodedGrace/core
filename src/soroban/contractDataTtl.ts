@@ -36,6 +36,38 @@ export interface ContractDataTtlResult {
   latestLedger: number;
 }
 
+/** Explicit assumptions used when projecting a TTL beyond the latest observed ledger. */
+export interface ContractDataTtlProjectionAssumptions {
+  /** Ledger sequence at which the projection is evaluated. Defaults to `latestLedger`. */
+  targetLedger?: number;
+  /** Wall-clock time in milliseconds associated with `latestLedger`, if known. */
+  latestLedgerCloseTimeMs?: number;
+  /**
+   * Explicit network cadence assumption for converting ledgers to wall-clock time.
+   * This must be supplied by the caller; Sorokit does not infer a network average.
+   */
+  ledgersPerSecond?: number;
+  /** Optional target wall-clock time in milliseconds. Used to detect stale projections. */
+  targetTimeMs?: number;
+}
+
+export interface ContractDataTtlProjectionLedgerInputs {
+  latestLedger: number;
+  liveUntilLedgerSeq?: number;
+  targetLedger: number;
+  staleLedger: boolean;
+}
+
+export interface ContractDataTtlProjection {
+  ttlState: ContractDataTtlState;
+  ledgerInputs: ContractDataTtlProjectionLedgerInputs;
+  remainingLedgers?: number;
+  estimatedExpirationAtMs?: number;
+  uncertainty: string[];
+  /** Explicitly declares whether wall-clock conversion used caller assumptions. */
+  wallClockBasis: "not-requested" | "ledger-rate-estimate";
+}
+
 /**
  * Classify a contract ledger entry's TTL state given the RPC response values.
  *
@@ -80,6 +112,114 @@ export function buildContractDataTtlResult(
     ...(remainingLedgers !== undefined ? { remainingLedgers } : {}),
     latestLedger,
   };
+}
+
+/**
+ * Project contract data TTL state at an explicit target ledger.
+ *
+ * Ledger progression is the authoritative contract expiry metric. Wall-clock
+ * fields are estimates only and require `latestLedgerCloseTimeMs` plus
+ * `ledgersPerSecond`. A stale or past target ledger is reported instead of
+ * silently being replaced with the latest ledger.
+ */
+export function projectContractDataTtl(
+  latestLedger: number,
+  liveUntilLedgerSeq: number | undefined,
+  assumptions: ContractDataTtlProjectionAssumptions = {},
+): SorokitResult<ContractDataTtlProjection> {
+  if (!Number.isSafeInteger(latestLedger) || latestLedger < 0) {
+    return err(SorokitErrorCode.INVALID_CONFIG, "latestLedger must be a non-negative safe integer.");
+  }
+  if (
+    liveUntilLedgerSeq !== undefined &&
+    (!Number.isSafeInteger(liveUntilLedgerSeq) || liveUntilLedgerSeq < 0)
+  ) {
+    return err(SorokitErrorCode.INVALID_CONFIG, "liveUntilLedgerSeq must be a non-negative safe integer when provided.");
+  }
+
+  const targetLedger = assumptions.targetLedger ?? latestLedger;
+  if (!Number.isSafeInteger(targetLedger) || targetLedger < 0) {
+    return err(SorokitErrorCode.INVALID_CONFIG, "targetLedger must be a non-negative safe integer.");
+  }
+
+  const staleLedger = targetLedger < latestLedger;
+  const ttlState = liveUntilLedgerSeq === undefined
+    ? "missing"
+    : liveUntilLedgerSeq <= targetLedger
+      ? "expired"
+      : "present";
+  const remainingLedgers = liveUntilLedgerSeq === undefined
+    ? undefined
+    : Math.max(0, liveUntilLedgerSeq - targetLedger);
+
+  const uncertainty: string[] = [];
+  if (liveUntilLedgerSeq === undefined) {
+    uncertainty.push("TTL value is missing; expiration cannot be projected.");
+  }
+  if (staleLedger) {
+    uncertainty.push("Target ledger is older than the latest observed ledger.");
+  }
+
+  let wallClockBasis: ContractDataTtlProjection["wallClockBasis"] = "not-requested";
+  let estimatedExpirationAtMs: number | undefined;
+  if (
+    assumptions.latestLedgerCloseTimeMs !== undefined ||
+    assumptions.ledgersPerSecond !== undefined
+  ) {
+    if (
+      !Number.isFinite(assumptions.latestLedgerCloseTimeMs) ||
+      !Number.isFinite(assumptions.ledgersPerSecond) ||
+      (assumptions.ledgersPerSecond ?? 0) <= 0
+    ) {
+      return err(
+        SorokitErrorCode.INVALID_CONFIG,
+        "Wall-clock projection requires finite latestLedgerCloseTimeMs and a positive ledgersPerSecond.",
+      );
+    }
+    wallClockBasis = "ledger-rate-estimate";
+    if (liveUntilLedgerSeq !== undefined) {
+      const ledgersUntilExpiry = liveUntilLedgerSeq - latestLedger;
+      estimatedExpirationAtMs =
+        (assumptions.latestLedgerCloseTimeMs as number) +
+        (ledgersUntilExpiry / (assumptions.ledgersPerSecond as number)) * 1000;
+      uncertainty.push(
+        "Wall-clock expiration is estimated from caller-provided ledger cadence, not a network guarantee.",
+      );
+    }
+  }
+
+  if (assumptions.targetTimeMs !== undefined) {
+    if (!Number.isFinite(assumptions.targetTimeMs)) {
+      return err(SorokitErrorCode.INVALID_CONFIG, "targetTimeMs must be finite.");
+    }
+    if (
+      latestLedgerCloseTimeMsIsAvailable(assumptions) &&
+      assumptions.targetTimeMs < assumptions.latestLedgerCloseTimeMs!
+    ) {
+      uncertainty.push("Target wall-clock time is before the latest ledger observation.");
+    }
+  }
+
+  return ok({
+    ttlState,
+    ledgerInputs: {
+      latestLedger,
+      ...(liveUntilLedgerSeq !== undefined ? { liveUntilLedgerSeq } : {}),
+      targetLedger,
+      staleLedger,
+    },
+    ...(remainingLedgers !== undefined ? { remainingLedgers } : {}),
+    ...(estimatedExpirationAtMs !== undefined ? { estimatedExpirationAtMs } : {}),
+    uncertainty,
+    wallClockBasis,
+  });
+}
+
+function latestLedgerCloseTimeMsIsAvailable(
+  assumptions: ContractDataTtlProjectionAssumptions,
+): boolean {
+  return assumptions.latestLedgerCloseTimeMs !== undefined &&
+    Number.isFinite(assumptions.latestLedgerCloseTimeMs);
 }
 
 // ─── TTL-aware read ───────────────────────────────────────────────────────────

@@ -80,3 +80,33 @@ if (rentResult.status === "ok") {
 - **Race window.** Between reading TTL and completing a renewal transaction, the entry
   may expire. Set `thresholdLedgers` conservatively (at least 2–3× the expected
   submission latency in ledgers).
+
+## Ledger-aware TTL projection
+
+Use `projectContractDataTtl` when a dashboard or alert needs to evaluate a
+future ledger rather than only the ledger returned by the latest RPC response:
+
+```ts
+import { projectContractDataTtl } from "sorokit-core";
+
+const projected = projectContractDataTtl(50_000, entry?.liveUntilLedgerSeq, {
+  targetLedger: 50_500,
+  // Optional: both fields are required together for a wall-clock estimate.
+  latestLedgerCloseTimeMs: response.latestLedgerCloseTimeMs,
+  ledgersPerSecond: 1, // caller-supplied network assumption
+});
+
+if (projected.status === "error") {
+  throw projected.error;
+}
+console.log(projected.data.ttlState);
+console.log(projected.data.ledgerInputs);
+console.log(projected.data.uncertainty);
+```
+
+The ledger result is authoritative and does not use wall-clock assumptions.
+The optional `estimatedExpirationAtMs` is only an estimate from explicitly
+supplied close time and ledger cadence. A missing TTL is returned as
+`ttlState: "missing"` with uncertainty; invalid ledger or assumption values
+return an error instead of a success-shaped fallback. A target ledger older
+than `latestLedger` is reported as stale and is not silently replaced.

@@ -1135,6 +1135,20 @@ export type {
   SimulationResourceField,
   SimulationFeeField,
 } from "./soroban/simulationDiagnostics";
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+  projectContractDataTtl,
+} from "./soroban/contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ContractDataTtlProjectionAssumptions,
+  ContractDataTtlProjectionLedgerInputs,
+  ContractDataTtlProjection,
+} from "./soroban/contractDataTtl";
 export { getNftMetadata, clearNftMetadataCache } from "./soroban/nftMetadata";
 export type { NftMetadata, NftMetadataOptions } from "./soroban/nftMetadata";
 export {

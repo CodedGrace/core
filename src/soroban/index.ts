@@ -662,3 +662,19 @@ export type {
   SpecCompatibilityChange,
   SpecCompatibilityStatus,
 } from "./contractSpecCompatibility";
+
+// ─── Ledger-aware contract TTL projections (#362) ─────────────────────────────
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+  projectContractDataTtl,
+} from "./contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ContractDataTtlProjectionAssumptions,
+  ContractDataTtlProjectionLedgerInputs,
+  ContractDataTtlProjection,
+} from "./contractDataTtl";
