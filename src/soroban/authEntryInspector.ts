@@ -270,12 +270,23 @@ export function inspectAuthEntry(entry: unknown): AuthEntryInspection {
 }
 
 export interface AuthorizationDiagnostic {
+  /** `"authorization"` only when the error and/or auth entries support that diagnosis. */
+  kind: "authorization" | "contract_error" | "unknown";
   /** Human-readable explanation of the authorization failure. */
   message: string;
   /** Function names whose credentials appear to be missing. */
   missingCredentials: string[];
   /** Actionable suggestion for the developer. */
   hint: string;
+  /** Original value supplied by the caller, never replaced or removed. */
+  originalError: unknown;
+  /** Relevant public invocation data extracted from auth entries. */
+  invocations: Array<{
+    contractId: string;
+    functionName: string;
+    args: unknown[];
+    credentialType: string;
+  }>;
 }
 
 /**
@@ -318,23 +329,36 @@ export function diagnoseAuthorizationFailure(
     // ignore
   }
 
-  const isAuthError =
-    /auth|unauthorized|signing|credential|require.*sign/i.test(rawMessage) ||
-    rawMessage.length === 0;
-
+  const textIndicatesAuth =
+    /\bauth(?:orization|entication)?\b|unauthori[zs]ed|signing|credential|require.*sign/i.test(rawMessage);
   const missingCredentials: string[] = [];
+  const invocations: AuthorizationDiagnostic["invocations"] = [];
+  let hasAuthEntries = false;
 
-  if (isAuthError && Array.isArray(authEntries) && authEntries.length > 0) {
+  if (Array.isArray(authEntries) && authEntries.length > 0) {
+    hasAuthEntries = true;
     for (const entry of authEntries) {
       try {
         const inspection = inspectAuthEntry(entry);
         for (const c of inspection.credentials) {
           if (c.functionName) missingCredentials.push(c.functionName);
+          invocations.push({
+            contractId: c.contractId,
+            functionName: c.functionName,
+            args: c.args,
+            credentialType: c.credentialType,
+          });
         }
         for (const c of inspection.nestedInvocations) {
           if (c.functionName && !missingCredentials.includes(c.functionName)) {
             missingCredentials.push(c.functionName);
           }
+          invocations.push({
+            contractId: c.contractId,
+            functionName: c.functionName,
+            args: c.args,
+            credentialType: c.credentialType,
+          });
         }
         missingCredentials.push(...inspection.missingCredentials.filter(
           m => m !== "unknown" && m !== "rootInvocation",
@@ -345,24 +369,42 @@ export function diagnoseAuthorizationFailure(
     }
   }
 
+  const isAuthError = textIndicatesAuth || (hasAuthEntries && missingCredentials.length > 0);
+  const kind: AuthorizationDiagnostic["kind"] =
+    isAuthError
+      ? "authorization"
+      : rawMessage
+        ? "contract_error"
+        : "unknown";
   let message: string;
   let hint: string;
 
-  if (missingCredentials.length > 0) {
+  if (kind === "authorization" && missingCredentials.length > 0) {
     message = `Authorization required for: ${missingCredentials.join(", ")}`;
     hint =
       "Sign each listed authorization entry with the appropriate account before submitting the transaction.";
-  } else if (isAuthError) {
+  } else if (kind === "authorization") {
     message = rawMessage
       ? `Authorization failure: ${rawMessage}`
       : "Authorization failure: no auth entry details available.";
     hint =
       "Inspect the simulation response's auth entries with inspectAuthEntry() to identify which invocations require signing.";
-  } else {
-    message = rawMessage || "An unexpected error occurred during contract invocation.";
+  } else if (kind === "contract_error") {
+    message = rawMessage;
     hint =
-      "Check the full error details and verify the contract invocation parameters.";
+      "This is not classified as an authorization failure. Check contract arguments, balances, ledger state, and the full original error.";
+  } else {
+    message = "The simulation failed, but no public error text or authorization entries were available.";
+    hint =
+      "Re-run simulation with a response that exposes error details or auth entries; do not infer authorization from this result.";
   }
 
-  return { message, missingCredentials, hint };
+  return {
+    kind,
+    message,
+    missingCredentials,
+    hint,
+    originalError: error,
+    invocations,
+  };
 }

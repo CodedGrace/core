@@ -59,3 +59,26 @@ const tree = decodeNestedContractFailure(error, myMap);
 - The original RPC response is preserved at every node via `decoded.raw`. Nothing is dropped.
 - `causes` arrays inside error objects are traversed automatically.
 - The function never throws on malformed or null input.
+
+## Simulation authorization diagnostics
+
+Use `diagnoseAuthorizationFailure` to separate authorization failures from
+unrelated contract errors:
+
+```ts
+import { diagnoseAuthorizationFailure } from "sorokit-core";
+
+const diagnostic = diagnoseAuthorizationFailure(simulationError, authEntries);
+
+if (diagnostic.kind === "authorization") {
+  console.log(diagnostic.missingCredentials);
+  console.log(diagnostic.hint);
+}
+
+console.log(diagnostic.originalError); // original error remains accessible
+console.log(diagnostic.invocations); // public contract/function/argument data
+```
+
+The result is `"contract_error"` for errors that do not indicate authorization,
+and `"unknown"` when an error and auth entries do not provide enough public
+data. It does not manufacture signatures or replace audit/authorization review.

@@ -266,5 +266,37 @@ describe("diagnoseAuthorizationFailure", () => {
     const envelope = { status: "error", error: { message: "auth check failed" } };
     const diag = diagnoseAuthorizationFailure(envelope);
     expect(diag.message).toMatch(/authorization/i);
+    expect(diag.kind).toBe("authorization");
+    expect(diag.originalError).toBe(envelope);
+  });
+
+  it("distinguishes unrelated contract errors and exposes public invocation data", () => {
+    const original = new Error("HostError: invalid argument");
+    const entry = {
+      credentials: { type: () => ({ name: "scCredentialsSoroban" }) },
+      rootInvocation: {
+        contractAddress: { contractId: () => Buffer.from("aabb", "hex") },
+        functionName: "swap",
+        args: () => ["GABC", 100],
+        subInvocations: () => [],
+      },
+    };
+    const diag = diagnoseAuthorizationFailure(original, [entry]);
+    expect(diag.kind).toBe("contract_error");
+    expect(diag.message).toContain("invalid argument");
+    expect(diag.hint).not.toMatch(/sign/i);
+    expect(diag.originalError).toBe(original);
+    expect(diag.invocations).toEqual([{
+      contractId: "aabb",
+      functionName: "swap",
+      args: ["GABC", 100],
+      credentialType: "scCredentialsSoroban",
+    }]);
+  });
+
+  it("does not classify a missing error as authorization", () => {
+    const diag = diagnoseAuthorizationFailure(undefined);
+    expect(diag.kind).toBe("unknown");
+    expect(diag.originalError).toBeUndefined();
   });
 });
